@@ -1,5 +1,8 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from app.services.brain import ask_athena
 
 app = FastAPI(
     title="ATHENA API",
@@ -14,14 +17,22 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+class ChatRequest(BaseModel):
+    message: str
+
+
 @app.get("/")
 def root():
     return {
         "message": "ATHENA online"
     }
 
+
 @app.post("/chat")
-def chat():
+def chat_endpoint(request: ChatRequest):
+    response = ask_athena(request.message)
+
     return {
-        "response": "Bonjour Khawan, je suis ATHENA."
+        "response": response
     }
