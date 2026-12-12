@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from app.services.memory import get_memories
 
 from app.services.brain import ask_athena
 
@@ -35,4 +36,16 @@ def chat_endpoint(request: ChatRequest):
 
     return {
         "response": response
+    }
+
+@app.get("/memories")
+def memories():
+
+    memories_list = get_memories()
+
+    return {
+        "memories": [
+            {"key": key, "value": value}
+            for key, value in memories_list
+        ]
     }

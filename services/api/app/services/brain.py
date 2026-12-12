@@ -14,36 +14,60 @@ def extract_memories(message: str):
     # Nom
     if "je m'appelle " in message_lower:
         try:
-            name = message.split("Je m'appelle ", 1)[1].strip()
-            if name:
-                save_memory("user_name", name)
+            value = message.split("Je m'appelle ", 1)[1].strip()
+            if value:
+                save_memory("user_name", value)
+        except Exception:
+            pass
+
+    elif "je m appelle " in message_lower:
+        try:
+            value = message.split("Je m appelle ", 1)[1].strip()
+            if value:
+                save_memory("user_name", value)
         except Exception:
             pass
 
     # Projet
     if "mon projet s'appelle " in message_lower:
         try:
-            project = message.split("s'appelle ", 1)[1].strip()
-            if project:
-                save_memory("project_name", project)
+            value = message.split("s'appelle ", 1)[1].strip()
+            if value:
+                save_memory("project_name", value)
+        except Exception:
+            pass
+
+    elif "mon projet s appelle " in message_lower:
+        try:
+            value = message.split("s appelle ", 1)[1].strip()
+            if value:
+                save_memory("project_name", value)
         except Exception:
             pass
 
     # Langue préférée
     if "ma langue préférée est " in message_lower:
         try:
-            language = message.split("est ", 1)[1].strip()
-            if language:
-                save_memory("preferred_language", language)
+            value = message.split("est ", 1)[1].strip()
+            if value:
+                save_memory("preferred_language", value)
         except Exception:
             pass
 
     # Lieu de résidence
     if "j'habite à " in message_lower:
         try:
-            location = message.split("j'habite à ", 1)[1].strip()
-            if location:
-                save_memory("location", location)
+            value = message.split("j'habite à ", 1)[1].strip()
+            if value:
+                save_memory("location", value)
+        except Exception:
+            pass
+
+    elif "j habite à " in message_lower:
+        try:
+            value = message.split("j habite à ", 1)[1].strip()
+            if value:
+                save_memory("location", value)
         except Exception:
             pass
 
