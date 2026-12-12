@@ -65,9 +65,9 @@ def extract_memories(message: str):
 
     elif "j habite à " in message_lower:
         try:
-            value = message.split("j habite à ", 1)[1].strip()
-            if value:
-                save_memory("location", value)
+            location = message.split("à", 1)[1].strip()
+            if location:
+                save_memory("location", location)
         except Exception:
             pass
 
