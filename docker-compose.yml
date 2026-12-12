@@ -1,14 +1,21 @@
 services:
-
   postgres:
     image: postgres:17
+
+    container_name: athena-postgres
+
+    restart: unless-stopped
+
     environment:
       POSTGRES_USER: athena
       POSTGRES_PASSWORD: athena
       POSTGRES_DB: athena
 
-  qdrant:
-    image: qdrant/qdrant
+    ports:
+      - "5433:5432"
 
-  redis:
-    image: redis:latest
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
