@@ -5,6 +5,7 @@ from app.services.memory import (
     get_recent_conversations,
     get_memories,
     save_memory,
+    extract_memories_with_llm,
 )
 
 
@@ -71,6 +72,10 @@ def extract_memories(message: str):
         except Exception:
             pass
 
+memories_found = extract_memories_with_llm(message)
+
+for key, value in memories_found.items():
+    save_memory(key, value)
 
 def ask_athena(message: str) -> str:
 
