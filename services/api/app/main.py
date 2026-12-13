@@ -1,13 +1,13 @@
-from fastapi import FastAPI
+from fastapi import BackgroundTasks, FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from app.services.memory import get_memories
 
-from app.services.brain import ask_athena
+from app.services.brain import ask_athena, remember
+from app.services.memory import get_memories
 
 app = FastAPI(
     title="ATHENA API",
-    version="0.1.0"
+    version="0.1.0",
 )
 
 app.add_middleware(
@@ -26,26 +26,30 @@ class ChatRequest(BaseModel):
 @app.get("/")
 def root():
     return {
-        "message": "ATHENA online"
+        "message": "ATHENA online",
     }
 
 
 @app.post("/chat")
-def chat_endpoint(request: ChatRequest):
+def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks):
     response = ask_athena(request.message)
 
+    # L'extraction tourne après l'envoi de la réponse : elle n'ajoute pas
+    # de latence au dialogue.
+    background_tasks.add_task(remember, request.message)
+
     return {
-        "response": response
+        "response": response,
     }
 
-@app.get("/memories")
-def memories():
 
-    memories_list = get_memories()
+@app.get("/memories")
+def memories(limit: int = Query(30, ge=1, le=200)):
+    memories_list = get_memories(limit=limit)
 
     return {
         "memories": [
             {"key": key, "value": value}
             for key, value in memories_list
-        ]
+        ],
     }

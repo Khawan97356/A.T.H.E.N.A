@@ -1,139 +1,84 @@
+"""Dialogue avec ATHENA : historique, mémoire, appel du modèle."""
+
+import logging
+import os
+
 from ollama import chat
 
+from app.services.extraction.memory_extractor import extract_memories_with_llm
 from app.services.memory import (
-    save_conversation,
-    get_recent_conversations,
     get_memories,
-    save_memory,
-    extract_memories_with_llm,
+    get_recent_conversations,
+    save_conversation,
+    save_memories,
+)
+
+logger = logging.getLogger(__name__)
+
+CHAT_MODEL = os.getenv("ATHENA_CHAT_MODEL", "qwen3:8b")
+HISTORY_LIMIT = int(os.getenv("ATHENA_HISTORY_LIMIT", "10"))
+MEMORY_LIMIT = int(os.getenv("ATHENA_MEMORY_LIMIT", "30"))
+
+SYSTEM_PROMPT = (
+    "Tu es ATHENA, l'assistante personnelle de Khawan.\n"
+    "Tu réponds uniquement en français.\n"
+    "Tu es utile, concise, naturelle et amicale.\n"
+    "Tu peux utiliser les mémoires enregistrées pour répondre.\n"
 )
 
 
-def extract_memories(message: str):
-    message_lower = message.lower()
+def remember(message: str) -> dict[str, str]:
+    """Extrait les souvenirs du message et les enregistre.
 
-    # Nom
-    if "je m'appelle " in message_lower:
-        try:
-            value = message.split("Je m'appelle ", 1)[1].strip()
-            if value:
-                save_memory("user_name", value)
-        except Exception:
-            pass
+    Appelée en arrière-plan : une erreur ici ne casse pas la réponse.
+    """
+    memories = extract_memories_with_llm(message)
 
-    elif "je m appelle " in message_lower:
-        try:
-            value = message.split("Je m appelle ", 1)[1].strip()
-            if value:
-                save_memory("user_name", value)
-        except Exception:
-            pass
+    if not memories:
+        return {}
 
-    # Projet
-    if "mon projet s'appelle " in message_lower:
-        try:
-            value = message.split("s'appelle ", 1)[1].strip()
-            if value:
-                save_memory("project_name", value)
-        except Exception:
-            pass
+    try:
+        save_memories(memories)
+    except Exception:
+        logger.warning("Souvenirs non enregistrés", exc_info=True)
+        return {}
 
-    elif "mon projet s appelle " in message_lower:
-        try:
-            value = message.split("s appelle ", 1)[1].strip()
-            if value:
-                save_memory("project_name", value)
-        except Exception:
-            pass
+    return memories
 
-    # Langue préférée
-    if "ma langue préférée est " in message_lower:
-        try:
-            value = message.split("est ", 1)[1].strip()
-            if value:
-                save_memory("preferred_language", value)
-        except Exception:
-            pass
 
-    # Lieu de résidence
-    if "j'habite à " in message_lower:
-        try:
-            value = message.split("j'habite à ", 1)[1].strip()
-            if value:
-                save_memory("location", value)
-        except Exception:
-            pass
+def _memory_content() -> str:
+    memories = get_memories(limit=MEMORY_LIMIT)
 
-    elif "j habite à " in message_lower:
-        try:
-            location = message.split("à", 1)[1].strip()
-            if location:
-                save_memory("location", location)
-        except Exception:
-            pass
+    return "".join(f"- {key}: {value}\n" for key, value in memories)
 
-memories_found = extract_memories_with_llm(message)
 
-for key, value in memories_found.items():
-    save_memory(key, value)
+def _history() -> list[dict[str, str]]:
+    conversations = get_recent_conversations(limit=HISTORY_LIMIT)
 
-def ask_athena(message: str) -> str:
-
-    extract_memories(message)
-
-    conversations = get_recent_conversations()
-
-    history = []
+    history: list[dict[str, str]] = []
 
     for user_msg, assistant_msg in reversed(conversations):
+        history.append({"role": "user", "content": user_msg})
+        history.append({"role": "assistant", "content": assistant_msg})
 
-        history.append(
-            {
-                "role": "user",
-                "content": user_msg,
-            }
-        )
+    return history
 
-        history.append(
-            {
-                "role": "assistant",
-                "content": assistant_msg,
-            }
-        )
 
-    memories = get_memories()
-
-    memory_content = ""
-
-    for key, value in memories:
-        memory_content += f"- {key}: {value}\n"
-
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "Tu es ATHENA, l'assistante personnelle de Khawan.\n"
-                "Tu réponds uniquement en français.\n"
-                "Tu es utile, concise, naturelle et amicale.\n"
-                "Tu peux utiliser les mémoires enregistrées pour répondre.\n\n"
-                "MÉMOIRES UTILISATEUR :\n"
-                f"{memory_content}\n"
-            ),
-        }
-    ]
-
-    messages.extend(history)
-
-    messages.append(
-        {
-            "role": "user",
-            "content": message,
-        }
+def ask_athena(message: str) -> str:
+    system = (
+        f"{SYSTEM_PROMPT}\n"
+        "MÉMOIRES UTILISATEUR :\n"
+        f"{_memory_content()}\n"
     )
 
+    messages: list[dict[str, str]] = [{"role": "system", "content": system}]
+    messages.extend(_history())
+    messages.append({"role": "user", "content": message})
+
     response = chat(
-        model="qwen3:8b",
+        model=CHAT_MODEL,
         messages=messages,
+        options={"temperature": 0.7},
     )
 
     answer = response["message"]["content"]
