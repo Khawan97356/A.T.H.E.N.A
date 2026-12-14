@@ -1,4 +1,4 @@
-"""Dialogue avec ATHENA : historique, mémoire, appel du modèle."""
+"""Dialogue avec ATHENA : historique, mémoire, Qdrant et appel du modèle."""
 
 import logging
 import os
@@ -6,32 +6,47 @@ import os
 from ollama import chat
 
 from app.services.context import build_user_context
-from app.services.extraction.memory_extractor import extract_memories_with_llm
+from app.services.extraction.memory_extractor import (
+    extract_memories_with_llm,
+)
 from app.services.memory import (
     get_recent_conversations,
     save_conversation,
     save_memories,
 )
+from app.services.vector_store import (
+    get_semantic_context,
+    store_memory,
+)
 
 logger = logging.getLogger(__name__)
 
-CHAT_MODEL = os.getenv("ATHENA_CHAT_MODEL", "qwen3:8b")
-HISTORY_LIMIT = int(os.getenv("ATHENA_HISTORY_LIMIT", "10"))
+CHAT_MODEL = os.getenv(
+    "ATHENA_CHAT_MODEL",
+    "qwen3:8b",
+)
+
+HISTORY_LIMIT = int(
+    os.getenv(
+        "ATHENA_HISTORY_LIMIT",
+        "10",
+    )
+)
 
 SYSTEM_PROMPT = (
     "Tu es ATHENA, l'assistante personnelle de Khawan.\n"
     "Tu réponds uniquement en français.\n"
     "Tu es utile, concise, naturelle et amicale.\n"
-    "Tu peux utiliser les mémoires enregistrées pour répondre.\n"
+    "Tu peux utiliser les souvenirs et les mémoires enregistrées.\n"
 )
 
 
 def remember(message: str) -> dict[str, str]:
     """
-    Extrait les souvenirs du message et les enregistre.
-
-    Appelée en arrière-plan : une erreur ici ne casse pas la réponse.
+    Extrait les souvenirs du message
+    et les enregistre dans PostgreSQL.
     """
+
     memories = extract_memories_with_llm(message)
 
     if not memories:
@@ -75,10 +90,34 @@ def _history() -> list[dict[str, str]]:
 
 
 def ask_athena(message: str) -> str:
+    """
+    Génère une réponse en utilisant :
+
+    - Mémoire PostgreSQL
+    - Historique récent
+    - Souvenirs Qdrant
+    """
+
+    semantic_context = ""
+
+    try:
+        semantic_context = get_semantic_context(
+            message
+        )
+    except Exception:
+        logger.warning(
+            "Recherche Qdrant indisponible",
+            exc_info=True,
+        )
+
     system = (
-        f"{SYSTEM_PROMPT}\n"
-        "MÉMOIRES UTILISATEUR :\n"
-        f"{build_user_context()}\n"
+        f"{SYSTEM_PROMPT}\n\n"
+
+        "MÉMOIRES STRUCTURÉES :\n"
+        f"{build_user_context()}\n\n"
+
+        "SOUVENIRS PERTINENTS :\n"
+        f"{semantic_context}\n"
     )
 
     messages: list[dict[str, str]] = [
@@ -111,5 +150,16 @@ def ask_athena(message: str) -> str:
         message=message,
         response=answer,
     )
+
+    try:
+        store_memory(
+            f"Utilisateur : {message}\n"
+            f"ATHENA : {answer}"
+        )
+    except Exception:
+        logger.warning(
+            "Mémoire Qdrant indisponible",
+            exc_info=True,
+        )
 
     return answer

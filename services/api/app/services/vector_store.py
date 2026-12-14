@@ -13,7 +13,11 @@ client = QdrantClient(
 COLLECTION_NAME = "athena_memories"
 
 
-def embed_text(text: str):
+def embed_text(text: str) -> list[float]:
+    """
+    Génère un embedding avec nomic-embed-text.
+    """
+
     response = ollama.embed(
         model="nomic-embed-text",
         input=text,
@@ -22,7 +26,11 @@ def embed_text(text: str):
     return response.embeddings[0]
 
 
-def store_memory(text: str):
+def store_memory(text: str) -> None:
+    """
+    Stocke un souvenir dans Qdrant.
+    """
+
     vector = embed_text(text)
 
     client.upsert(
@@ -39,10 +47,17 @@ def store_memory(text: str):
     )
 
 
-def search_memories(query: str, limit: int = 5):
+def search_memories(
+    query: str,
+    limit: int = 5,
+) -> list[str]:
+    """
+    Recherche des souvenirs similaires.
+    """
+
     vector = embed_text(query)
 
-    result = client.query_points(
+    results = client.query_points(
         collection_name=COLLECTION_NAME,
         query=vector,
         limit=limit,
@@ -50,5 +65,28 @@ def search_memories(query: str, limit: int = 5):
 
     return [
         point.payload["text"]
-        for point in result.points
+        for point in results.points
     ]
+
+
+def get_semantic_context(
+    query: str,
+    limit: int = 5,
+) -> str:
+    """
+    Retourne les souvenirs sous forme de texte
+    prêt à être injecté dans le prompt.
+    """
+
+    memories = search_memories(
+        query,
+        limit=limit,
+    )
+
+    if not memories:
+        return ""
+
+    return "\n".join(
+        f"- {memory}"
+        for memory in memories
+    )
