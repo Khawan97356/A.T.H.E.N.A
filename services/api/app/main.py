@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.services.brain import ask_athena, remember
-from app.services.memory import get_memories
+from app.services.memory import get_memories, update_memory, delete_memory
 
 app = FastAPI(
     title="ATHENA API",
@@ -22,6 +22,8 @@ app.add_middleware(
 class ChatRequest(BaseModel):
     message: str
 
+class MemoryUpdateRequest(BaseModel):
+    value: str
 
 @app.get("/")
 def root():
@@ -52,4 +54,28 @@ def memories(limit: int = Query(30, ge=1, le=200)):
             {"key": key, "value": value}
             for key, value in memories_list
         ],
+    }
+
+@app.put("/memories/{key}")
+def update_memory_endpoint(
+    key: str,
+    payload: MemoryUpdateRequest,
+):
+    updated = update_memory(
+        key,
+        payload.value,
+    )
+
+    return {
+        "success": updated
+    }
+
+
+@app.delete("/memories/{key}")
+def delete_memory_endpoint(
+    key: str):
+    deleted = delete_memory(key)
+
+    return {
+        "success": deleted
     }

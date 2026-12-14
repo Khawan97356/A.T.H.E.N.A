@@ -5,9 +5,9 @@ import os
 
 from ollama import chat
 
+from app.services.context import build_user_context
 from app.services.extraction.memory_extractor import extract_memories_with_llm
 from app.services.memory import (
-    get_memories,
     get_recent_conversations,
     save_conversation,
     save_memories,
@@ -17,7 +17,6 @@ logger = logging.getLogger(__name__)
 
 CHAT_MODEL = os.getenv("ATHENA_CHAT_MODEL", "qwen3:8b")
 HISTORY_LIMIT = int(os.getenv("ATHENA_HISTORY_LIMIT", "10"))
-MEMORY_LIMIT = int(os.getenv("ATHENA_MEMORY_LIMIT", "30"))
 
 SYSTEM_PROMPT = (
     "Tu es ATHENA, l'assistante personnelle de Khawan.\n"
@@ -28,7 +27,8 @@ SYSTEM_PROMPT = (
 
 
 def remember(message: str) -> dict[str, str]:
-    """Extrait les souvenirs du message et les enregistre.
+    """
+    Extrait les souvenirs du message et les enregistre.
 
     Appelée en arrière-plan : une erreur ici ne casse pas la réponse.
     """
@@ -40,26 +40,36 @@ def remember(message: str) -> dict[str, str]:
     try:
         save_memories(memories)
     except Exception:
-        logger.warning("Souvenirs non enregistrés", exc_info=True)
+        logger.warning(
+            "Souvenirs non enregistrés",
+            exc_info=True,
+        )
         return {}
 
     return memories
 
 
-def _memory_content() -> str:
-    memories = get_memories(limit=MEMORY_LIMIT)
-
-    return "".join(f"- {key}: {value}\n" for key, value in memories)
-
-
 def _history() -> list[dict[str, str]]:
-    conversations = get_recent_conversations(limit=HISTORY_LIMIT)
+    conversations = get_recent_conversations(
+        limit=HISTORY_LIMIT
+    )
 
     history: list[dict[str, str]] = []
 
     for user_msg, assistant_msg in reversed(conversations):
-        history.append({"role": "user", "content": user_msg})
-        history.append({"role": "assistant", "content": assistant_msg})
+        history.append(
+            {
+                "role": "user",
+                "content": user_msg,
+            }
+        )
+
+        history.append(
+            {
+                "role": "assistant",
+                "content": assistant_msg,
+            }
+        )
 
     return history
 
@@ -68,17 +78,31 @@ def ask_athena(message: str) -> str:
     system = (
         f"{SYSTEM_PROMPT}\n"
         "MÉMOIRES UTILISATEUR :\n"
-        f"{_memory_content()}\n"
+        f"{build_user_context()}\n"
     )
 
-    messages: list[dict[str, str]] = [{"role": "system", "content": system}]
+    messages: list[dict[str, str]] = [
+        {
+            "role": "system",
+            "content": system,
+        }
+    ]
+
     messages.extend(_history())
-    messages.append({"role": "user", "content": message})
+
+    messages.append(
+        {
+            "role": "user",
+            "content": message,
+        }
+    )
 
     response = chat(
         model=CHAT_MODEL,
         messages=messages,
-        options={"temperature": 0.7},
+        options={
+            "temperature": 0.7,
+        },
     )
 
     answer = response["message"]["content"]

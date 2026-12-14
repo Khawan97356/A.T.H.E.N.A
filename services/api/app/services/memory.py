@@ -88,3 +88,49 @@ def save_memories(memories: dict[str, str]) -> int:
             )
 
     return len(memories)
+
+def update_memory(key: str, value: str) -> bool:
+    with engine.begin() as conn:
+        result = conn.execute(
+            text("""
+                UPDATE memories
+                SET
+                    memory_value = :value,
+                    updated_at = NOW()
+                WHERE memory_key = :key
+            """),
+            {
+                "key": key,
+                "value": value,
+            },
+        )
+
+        return result.rowcount > 0
+
+def delete_memory(key: str) -> bool:
+    with engine.begin() as conn:
+        result = conn.execute(
+            text("""
+                DELETE FROM memories
+                WHERE memory_key = :key
+            """),
+            {"key": key},
+        )
+
+        return result.rowcount > 0
+
+def get_memory(key: str):
+    with engine.begin() as conn:
+        result = conn.execute(
+            text("""
+                SELECT memory_value
+                FROM memories
+                WHERE memory_key = :key
+            """),
+            {
+                "key": key,
+            },
+        )
+
+        return result.scalar()
+

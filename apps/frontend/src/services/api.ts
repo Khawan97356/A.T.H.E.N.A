@@ -13,3 +13,42 @@ export async function sendMessage(message: string) {
 
   return response.json();
 }
+
+export async function getMemories() {
+  const response = await fetch(
+    "http://localhost:8000/memories"
+  );
+  
+  return response.json();
+}
+
+export async function deleteMemory(key: string) {
+  const response = await fetch(
+    `http://localhost:8000/memories/${key}`,
+    {
+      method: "DELETE",
+    }
+  );
+
+  return response.json();
+}
+
+export async function updateMemory(
+  key: string,
+  value: string
+) {
+  const response = await fetch(
+    `http://localhost:8000/memories/${key}`,
+    {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        value,
+      }),
+    }
+  );
+
+  return response.json();
+}
