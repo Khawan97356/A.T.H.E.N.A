@@ -5,6 +5,8 @@ from pydantic import BaseModel
 from app.services.brain import ask_athena, remember
 from app.services.memory import get_memories, update_memory, delete_memory
 
+from app.services.health import check_database
+
 app = FastAPI(
     title="ATHENA API",
     version="0.1.0",
@@ -78,4 +80,12 @@ def delete_memory_endpoint(
 
     return {
         "success": deleted
+    }
+
+@app.get("/health")
+def health():
+    return {
+        "database": check_database(),
+        "memory": True,
+        "brain": True,
     }
