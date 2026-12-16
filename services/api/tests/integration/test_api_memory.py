@@ -1,0 +1,64 @@
+from fastapi.testclient import TestClient
+from app.services.memory import save_memory
+
+from app.main import app
+
+client = TestClient(app)
+
+
+def test_get_memories():
+
+    response = client.get(
+        "/memories"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert "memories" in data
+    assert isinstance(data["memories"], list)
+
+def test_health():
+
+    response = client.get(
+        "/health"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert "database" in data
+
+def test_update_memory():
+
+    response = client.put(
+        "/memories/user_name",
+        json={
+            "value": "Kourou"
+        }
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["success"] is True
+
+def test_delete_memory():
+
+    save_memory(
+        "integration_delete",
+        "test"
+    )
+
+    response = client.delete(
+        "/memories/integration_delete"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["success"] is True

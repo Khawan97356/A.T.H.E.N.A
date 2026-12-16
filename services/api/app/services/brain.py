@@ -91,18 +91,19 @@ def _history() -> list[dict[str, str]]:
 
 def ask_athena(message: str) -> str:
     """
-    Génère une réponse en utilisant :
+    Génère une réponse en combinant :
 
-    - Mémoire PostgreSQL
+    - Mémoire structurée PostgreSQL
+    - Souvenirs sémantiques Qdrant
     - Historique récent
-    - Souvenirs Qdrant
     """
 
     semantic_context = ""
 
     try:
         semantic_context = get_semantic_context(
-            message
+            message,
+            limit=5,
         )
     except Exception:
         logger.warning(
@@ -110,17 +111,19 @@ def ask_athena(message: str) -> str:
             exc_info=True,
         )
 
+    structured_context = build_user_context()
+
     system = (
         f"{SYSTEM_PROMPT}\n\n"
 
-        "MÉMOIRES STRUCTURÉES :\n"
-        f"{build_user_context()}\n\n"
+        "=== MÉMOIRES STRUCTURÉES ===\n"
+        f"{structured_context}\n\n"
 
-        "SOUVENIRS PERTINENTS :\n"
+        "=== SOUVENIRS SÉMANTIQUES ===\n"
         f"{semantic_context}\n"
     )
 
-    messages: list[dict[str, str]] = [
+    messages = [
         {
             "role": "system",
             "content": system,
@@ -158,7 +161,7 @@ def ask_athena(message: str) -> str:
         )
     except Exception:
         logger.warning(
-            "Mémoire Qdrant indisponible",
+            "Échec enregistrement Qdrant",
             exc_info=True,
         )
 
