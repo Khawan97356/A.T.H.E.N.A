@@ -52,3 +52,11 @@ export async function updateMemory(
 
   return response.json();
 }
+
+export async function getAgents() {
+  const response = await fetch(
+    "http://localhost:8000/agents"
+  );
+
+  return response.json();
+}

@@ -7,6 +7,13 @@ from app.services.memory import get_memories, update_memory, delete_memory
 
 from app.services.health import check_database
 
+from app.services.agents.agent_manager import (
+    AgentManager,
+)
+
+agent_manager = AgentManager()
+
+
 app = FastAPI(
     title="ATHENA API",
     version="0.1.0",
@@ -26,6 +33,21 @@ class ChatRequest(BaseModel):
 
 class MemoryUpdateRequest(BaseModel):
     value: str
+
+class PlanRequest(BaseModel):
+    goal: str
+
+
+@app.post("/plan")
+def create_plan(
+    request: PlanRequest
+):
+    return (
+        agent_manager.make_plan(
+            request.goal
+        )
+    )
+
 
 @app.get("/")
 def root():
@@ -88,4 +110,24 @@ def health():
         "database": check_database(),
         "memory": True,
         "brain": True,
+    }
+
+@app.get("/agents")
+def get_agents():
+
+    return {
+        "agents": [
+            {
+                "name": "memory_agent",
+                "status": "online",
+            },
+            {
+                "name": "search_agent",
+                "status": "online",
+            },
+            {
+                "name": "planner_agent",
+                "status": "online",
+            },
+        ]
     }
