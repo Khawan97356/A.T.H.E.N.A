@@ -18,6 +18,7 @@ export default function MainLayout() {
         <nav className="flex flex-col gap-3">
           <Link to="/">Dashboard</Link>
           <Link to="/chat">Chat</Link>
+          <Link to="/history">Historique</Link>
           <Link to="/memory">Memory</Link>
           <Link to="/agents">Agents</Link>
           <Link to="/settings">Paramètres</Link>

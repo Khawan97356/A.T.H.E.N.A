@@ -67,5 +67,46 @@ def test_planner_agent():
     assert PlannerAgent().execute("Objectif")["goal"] == "Objectif"
 
 
-def test_search_agent():
-    assert SearchAgent().execute("test") == {"results": []}
+def test_search_agent_trouve_la_bonne_section(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+
+    (tmp_path / "README.md").write_text(
+        "# Projet\n\nATHENA est un assistant local.\n",
+        encoding="utf-8",
+    )
+    (docs / "guide.md").write_text(
+        "# Installation\n\nLancer docker compose up.\n\n"
+        "## Qdrant\n\nLa mémoire sémantique utilise Qdrant.\n",
+        encoding="utf-8",
+    )
+
+    result = SearchAgent(docs_dir=docs).execute("mémoire qdrant")
+
+    assert result["query"] == "mémoire qdrant"
+    assert result["results"][0]["source"] == "docs/guide.md"
+    assert result["results"][0]["title"] == "Qdrant"
+    assert "Qdrant" in result["results"][0]["snippet"]
+    assert all(item["source"] != "README.md" for item in result["results"])
+
+
+def test_search_agent_sans_resultat(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "guide.md").write_text("# Titre\n\nRien ici.\n", encoding="utf-8")
+
+    assert SearchAgent(docs_dir=docs).execute("introuvable") == {
+        "query": "introuvable",
+        "results": [],
+    }
+
+
+def test_search_agent_requete_vide(tmp_path):
+    assert SearchAgent(docs_dir=tmp_path / "docs").execute("   ")["results"] == []
+
+
+def test_search_agent_documentation_du_depot():
+    result = SearchAgent().execute("qdrant")
+
+    assert len(result["results"]) > 0
+    assert any(item["source"].startswith("docs/") for item in result["results"])

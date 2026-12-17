@@ -19,6 +19,12 @@ export type MemoryItem = {
   value: string;
 };
 
+export type ConversationItem = {
+  message: string;
+  response: string;
+  created_at: string | null;
+};
+
 type JsonInit = {
   method: string;
   body: unknown;
@@ -78,6 +84,12 @@ export function updateMemory(key: string, value: string) {
   return request<{ success: boolean }>(
     `/memories/${key}`,
     json({ method: "PUT", body: { value } })
+  );
+}
+
+export function getConversations(limit = 20) {
+  return request<{ conversations: ConversationItem[] }>(
+    `/conversations?limit=${limit}`
   );
 }
 

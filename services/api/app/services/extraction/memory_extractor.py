@@ -38,11 +38,24 @@ MEMORY_KEYS = (
     "interests",
 )
 
+# Clés qui peuvent contenir plusieurs valeurs (liste JSON ou chaîne).
+LIST_KEYS = ("technologies", "interests")
+
 # Schéma passé à Ollama : le modèle est contraint de produire ces clés.
 MEMORY_SCHEMA = {
     "type": "object",
     "properties": {
-        key: {"anyOf": [{"type": "string"}, {"type": "null"}]}
+        key: (
+            {
+                "anyOf": [
+                    {"type": "array", "items": {"type": "string"}},
+                    {"type": "string"},
+                    {"type": "null"},
+                ]
+            }
+            if key in LIST_KEYS
+            else {"anyOf": [{"type": "string"}, {"type": "null"}]}
+        )
         for key in MEMORY_KEYS
     },
     "required": list(MEMORY_KEYS),
@@ -59,8 +72,8 @@ Règles :
 - N'invente rien.
 - Les valeurs doivent être compactes.
 
-Pour technologies :
-utilise une liste séparée par des virgules.
+Pour technologies et interests :
+utilise une liste JSON de chaînes courtes (une entrée par valeur).
 
 Exemple :
 
@@ -71,7 +84,7 @@ Réponse :
 
 {
   "user_name": "Khawan",
-  "technologies": "React, Python",
+  "technologies": ["React", "Python"],
   "project_name": null,
   "location": null,
   "preferred_language": null,
@@ -100,18 +113,49 @@ class ExtractedMemories(BaseModel):
 
     @field_validator("*", mode="before")
     @classmethod
-    def clean_value(cls, value):
-        if value is None or not isinstance(value, str):
-            return None
+    def clean_value(cls, value, info):
+        if info.field_name in LIST_KEYS and isinstance(value, list):
+            return _clean_list(value)
 
-        cleaned = " ".join(value.split())
+        return _clean_text(value)
 
-        if cleaned.lower() in EMPTY_VALUES:
-            return None
-        if len(cleaned) < MIN_VALUE_LENGTH or len(cleaned) > MAX_VALUE_LENGTH:
-            return None
 
-        return cleaned
+def _clean_text(value) -> str | None:
+    if value is None or not isinstance(value, str):
+        return None
+
+    cleaned = " ".join(value.split())
+
+    if cleaned.lower() in EMPTY_VALUES:
+        return None
+    if len(cleaned) < MIN_VALUE_LENGTH or len(cleaned) > MAX_VALUE_LENGTH:
+        return None
+
+    return cleaned
+
+
+def _clean_list(values: list) -> str | None:
+    """Nettoie une liste de valeurs et la joint par des virgules.
+
+    En base, une valeur reste une chaîne (memory_value TEXT).
+    """
+    items: list[str] = []
+
+    for item in values:
+        cleaned = _clean_text(item)
+
+        if cleaned and cleaned not in items:
+            items.append(cleaned)
+
+    if not items:
+        return None
+
+    joined = ", ".join(items)
+
+    if len(joined) > MAX_VALUE_LENGTH:
+        return None
+
+    return joined
 
 
 def _response_content(response) -> str:

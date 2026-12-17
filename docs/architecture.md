@@ -39,7 +39,7 @@
 | `services/health.py` | `check_database()`, `check_ollama()`, `check_qdrant()` |
 | `services/agents/base.py` | Contrat `BaseAgent` : `name`, `description`, `execute()`, `describe()` |
 | `services/agents/agent_manager.py` | Registre des agents : `list_agents()`, `get()`, `make_plan()`, `gather_context()` |
-| `services/agents/*_agent.py` | `memory_agent`, `planner_agent`, `search_agent` |
+| `services/agents/*_agent.py` | `memory_agent` (mémoire filtrée), `planner_agent` (plan), `search_agent` (recherche dans `docs/*.md` et `README.md`) |
 
 ## Déroulement d'un message (`POST /chat`)
 
@@ -57,18 +57,20 @@ Conséquence : un fait appris n'est disponible qu'au message suivant.
 - Le modèle reçoit `MEMORY_SCHEMA` (objet JSON, clés imposées, `additionalProperties: false`).
 - Les clés autorisées : `user_name`, `project_name`, `location`, `preferred_language`, `job`, `technologies`, `interests`.
 - Pydantic refuse les valeurs vides, trop courtes (< 2) ou trop longues (> 200).
+- `technologies` et `interests` acceptent une liste JSON ou une chaîne. Une liste est nettoyée (doublons et valeurs invalides retirés) puis jointe par `, ` avant l'écriture en base.
 - Toute erreur (Ollama éteint, JSON invalide, base indisponible) est journalisée et n'interrompt jamais le dialogue.
 
 ## Frontend (`apps/frontend/`)
 
 | Fichier | Rôle |
 | --- | --- |
-| `src/app/router.tsx` | Routes : `/`, `/chat`, `/memory`, `/agents`, `/settings` |
+| `src/app/router.tsx` | Routes : `/`, `/chat`, `/history`, `/memory`, `/agents`, `/settings` |
 | `src/layouts/MainLayout.tsx` | Barre latérale et zone de contenu |
 | `src/services/api.ts` | Tous les appels `fetch` vers l'API (`API_URL` ou `VITE_API_URL`) |
 | `src/pages/Dashboard.tsx` | Affiche l'état réel des services via `/health` |
 | `src/pages/Chat.tsx` | Envoi d'un message et affichage de la réponse |
-| `src/pages/Memory.tsx` | Liste, ajout, modification, suppression des souvenirs |
+| `src/pages/History.tsx` | Historique des échanges lus via `/conversations` |
+| `src/pages/Memory.tsx` | Liste, recherche, ajout, modification, suppression des souvenirs |
 | `src/pages/Agents.tsx` | Liste des agents lus via `/agents` |
 | `src/pages/Settings.tsx` | Adresse de l'API et test de connexion |
 
@@ -80,5 +82,5 @@ Voir `.env.example` à la racine. `services/api` charge le fichier avec `python-
 
 - Pas d'authentification ni de rôles.
 - Pas de serveur d'agents orchestré : `memory_agent` et `planner_agent` sont appelés à la demande.
-- `search_agent` ne fait rien.
-- Les tests d'intégration écrivent dans la vraie base et ne sont pas lancés par la CI.
+- `search_agent` cherche seulement dans la documentation locale (pas de recherche web).
+- Les tests d'intégration écrivent dans la vraie base ; la CI les lance avec PostgreSQL, Qdrant et un faux serveur Ollama (`services/api/scripts/fake_ollama.py`).

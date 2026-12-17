@@ -155,6 +155,20 @@ def test_search_memories(monkeypatch):
     ]
 
 
+def test_run_search_agent():
+    response = client.post(
+        "/agents/search_agent/run",
+        json={"input": "qdrant"},
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["agent"] == "search_agent"
+    assert len(data["result"]["results"]) > 0
+
+
 def test_conversations(monkeypatch):
     class Row:
         pass

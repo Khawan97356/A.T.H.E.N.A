@@ -23,7 +23,7 @@ agent_manager = AgentManager()
 
 app = FastAPI(
     title="ATHENA API",
-    version="0.2.0",
+    version="0.3.0",
 )
 
 app.add_middleware(

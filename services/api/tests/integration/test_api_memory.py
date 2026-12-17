@@ -30,13 +30,19 @@ def test_health():
     data = response.json()
 
     assert "database" in data
+    assert data["database"] is True
 
 def test_update_memory():
 
+    save_memory(
+        "integration_api_update",
+        "Kourou"
+    )
+
     response = client.put(
-        "/memories/user_name",
+        "/memories/integration_api_update",
         json={
-            "value": "Kourou"
+            "value": "Cayenne"
         }
     )
 

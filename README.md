@@ -6,15 +6,16 @@ Le dépôt contient deux applications :
 
 | Dossier | Contenu | Technologie |
 | --- | --- | --- |
-| `apps/frontend/` | Interface web (Dashboard, Chat, Mémoire, Agents, Paramètres) | React 19, TypeScript, Vite, TailwindCSS 4 |
+| `apps/frontend/` | Interface web (Dashboard, Chat, Historique, Mémoire, Agents, Paramètres) | React 19, TypeScript, Vite, TailwindCSS 4 |
 | `services/api/` | API : dialogue, mémoire, agents, santé | FastAPI, SQLAlchemy, PostgreSQL, Qdrant, Ollama |
 
 ## Fonctionnalités
 
 - **Dialogue** : `POST /chat` combine la mémoire structurée (PostgreSQL), les souvenirs sémantiques (Qdrant) et l'historique récent.
-- **Mémoire automatique** : après chaque réponse, un petit modèle (`qwen3:4b`) extrait les faits durables du message et les enregistre en tâche de fond.
+- **Mémoire automatique** : après chaque réponse, un petit modèle (`qwen3:4b`) extrait les faits durables du message et les enregistre en tâche de fond. `technologies` et `interests` acceptent plusieurs valeurs (liste JSON, stockée séparée par des virgules).
 - **Mémoire manuelle** : lister, rechercher, ajouter, modifier et supprimer des souvenirs depuis l'interface ou l'API.
-- **Agents** : `memory_agent`, `planner_agent`, `search_agent`, listables et exécutables par l'API.
+- **Historique** : la page Historique affiche les échanges enregistrés (`GET /conversations`).
+- **Agents** : `memory_agent`, `planner_agent`, `search_agent`, listables et exécutables par l'API. `search_agent` cherche par mots-clés dans `docs/*.md` et `README.md` (dossier modifiable avec `ATHENA_DOCS_DIR`).
 - **Santé** : `/health` vérifie la base, Ollama et Qdrant.
 
 ## Prérequis
@@ -97,6 +98,7 @@ Voir [`.env.example`](.env.example) :
 | `ATHENA_MEMORY_LIMIT` | `30` | Souvenirs lus par requête |
 | `QDRANT_HOST` / `QDRANT_PORT` | `localhost` / `6333` | Serveur Qdrant |
 | `ATHENA_EMBED_MODEL` | `nomic-embed-text` | Modèle d'embeddings |
+| `ATHENA_DOCS_DIR` | `docs/` du dépôt | Dossier lu par `search_agent` |
 
 ## Tests
 
@@ -106,7 +108,7 @@ pytest -q --ignore=tests/integration    # tests unitaires, sans base ni Ollama
 pytest -q tests/integration             # nécessite PostgreSQL, Qdrant et Ollama
 ```
 
-Les tests d'intégration utilisent la base `DATABASE_URL` et écrivent dedans.
+Les tests d'intégration utilisent la base `DATABASE_URL` et écrivent dedans. Sans Ollama installé, `python scripts/fake_ollama.py` démarre un faux serveur local adapté à ces tests. La CI lance un job d'intégration avec PostgreSQL, Qdrant et ce faux serveur.
 
 ## Structure
 
@@ -119,6 +121,7 @@ services/api/
     services/           Brain, mémoire, contexte, agents, santé, Qdrant
     main.py             Point d'entrée uvicorn
   migrations/           SQL + lanceur `python -m migrations.run`
+  scripts/              Faux serveur Ollama pour les tests d'intégration
   tests/                Tests unitaires et d'intégration
 .github/workflows/ci.yml  Intégration continue
 ```
@@ -126,6 +129,6 @@ services/api/
 ## Limites connues
 
 - L'extraction mémoire tourne après l'envoi de la réponse : un souvenir est utilisable au message suivant.
-- `search_agent` est un squelette : il ne cherche rien encore.
+- `search_agent` ne cherche que dans la documentation locale, pas sur le web.
 - Aucune authentification : l'API est prévue pour un usage local.
 - La voix, la vision et le contrôle du PC décrits dans le cahier des charges ne sont pas encore implémentés.

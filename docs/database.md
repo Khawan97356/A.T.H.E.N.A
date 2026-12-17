@@ -41,7 +41,7 @@ Index :
 - `memories_memory_key_key (memory_key)` — unique, requis par `ON CONFLICT (memory_key)` dans `save_memories()` ;
 - `memories_updated_at_idx (updated_at DESC)`.
 
-Clés produites par l'extraction automatique : `user_name`, `project_name`, `location`, `preferred_language`, `job`, `technologies`, `interests`. L'API manuelle (`POST /memories`) accepte toute clé en minuscules : `^[a-z][a-z0-9_]{0,63}$`.
+Clés produites par l'extraction automatique : `user_name`, `project_name`, `location`, `preferred_language`, `job`, `technologies`, `interests`. `technologies` et `interests` peuvent venir d'une liste JSON ; elles sont stockées en texte, valeurs séparées par `, ` (exemple : `React, Python`). L'API manuelle (`POST /memories`) accepte toute clé en minuscules : `^[a-z][a-z0-9_]{0,63}$`.
 
 ### Requêtes utiles
 

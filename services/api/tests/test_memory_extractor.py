@@ -125,6 +125,59 @@ def test_valeur_trop_longue_est_ecartee(monkeypatch):
     assert me.extract_memories_with_llm("Mon métier") == {}
 
 
+def test_accepte_une_liste_pour_technologies(monkeypatch):
+    monkeypatch.setattr(
+        me,
+        "_client",
+        FakeClient(_reply(technologies=["React", "Python", "Python", "  "])),
+    )
+
+    assert me.extract_memories_with_llm("Je code en React et Python") == {
+        "technologies": "React, Python",
+    }
+
+
+def test_accepte_une_liste_pour_interests(monkeypatch):
+    monkeypatch.setattr(
+        me,
+        "_client",
+        FakeClient(_reply(interests=["échecs", "randonnée"])),
+    )
+
+    assert me.extract_memories_with_llm("J'aime les échecs") == {
+        "interests": "échecs, randonnée",
+    }
+
+
+def test_liste_sans_valeur_valide_est_ecartee(monkeypatch):
+    monkeypatch.setattr(
+        me,
+        "_client",
+        FakeClient(_reply(interests=["", 42, "a"])),
+    )
+
+    assert me.extract_memories_with_llm("Mes loisirs") == {}
+
+
+def test_liste_trop_longue_est_ecartee(monkeypatch):
+    monkeypatch.setattr(
+        me,
+        "_client",
+        FakeClient(_reply(technologies=["x" * 150, "y" * 150])),
+    )
+
+    assert me.extract_memories_with_llm("Mes technos") == {}
+
+
+def test_schema_autorise_les_listes_seulement_pour_technologies_et_interests():
+    list_type = {"type": "array", "items": {"type": "string"}}
+
+    for key in ("technologies", "interests"):
+        assert list_type in me.MEMORY_SCHEMA["properties"][key]["anyOf"]
+
+    assert list_type not in me.MEMORY_SCHEMA["properties"]["user_name"]["anyOf"]
+
+
 def test_le_modele_est_appele_sans_creativite(monkeypatch):
     client = FakeClient(_reply(user_name="Khawan"))
     monkeypatch.setattr(me, "_client", client)
