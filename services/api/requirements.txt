@@ -18,10 +18,8 @@ h11==0.16.0
 h2==4.4.1
 hpack==4.2.0
 httpcore==1.0.9
-httpcore2==2.18.1
 httptools==0.9.0
 httpx==0.29.0
-httpx2==2.18.1
 hyperframe==6.1.0
 idna==3.22
 Jinja2==3.1.6
@@ -47,6 +45,7 @@ pydantic==2.14.4
 pydantic-extra-types==2.11.1
 pydantic-settings==2.16.4
 pydantic_core==2.50.5
+pytest==9.2.0
 Pygments==2.21.0
 python-dotenv==1.2.4
 python-multipart==0.0.34

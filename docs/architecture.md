@@ -1,0 +1,84 @@
+# Architecture d'ATHENA
+
+## Vue d'ensemble
+
+```
+┌──────────────────────┐        HTTP (JSON)        ┌───────────────────────────┐
+│  apps/frontend       │  ─────────────────────▶   │  services/api (FastAPI)   │
+│  React 19 + Vite     │  http://localhost:8000    │  app/main.py → app/services/main.py
+└──────────────────────┘                           └───────┬─────────┬─────────┘
+                                                           │         │
+                          ┌────────────────────────────────┘         └─────────────────────┐
+                          ▼                                                            ▼
+              ┌────────────────────────┐                                   ┌──────────────────────────┐
+              │  PostgreSQL 17         │                                   │  Ollama (localhost)      │
+              │  tables :              │                                   │  qwen3:8b  (dialogue)    │
+              │   - conversations      │                                   │  qwen3:4b  (extraction)  │
+              │   - memories           │                                   │  nomic-embed-text        │
+              └────────────────────────┘                                   └────────────┬─────────────┘
+                                                                                       │ vecteurs
+                                                                                       ▼
+                                                                          ┌──────────────────────────┐
+                                                                          │  Qdrant                  │
+                                                                          │  collection athena_memories │
+                                                                          └──────────────────────────┘
+```
+
+## Modules de l'API (`services/api/app/`)
+
+| Fichier | Responsabilité |
+| --- | --- |
+| `main.py` | Point d'entrée uvicorn : réexporte `app` depuis `services/main.py` |
+| `database/connection.py` | Moteur SQLAlchemy créé depuis `DATABASE_URL` |
+| `services/main.py` | Routes FastAPI, modèles Pydantic, CORS, `AgentManager` |
+| `services/brain.py` | `ask_athena()` (dialogue) et `remember()` (extraction) |
+| `services/context.py` | `build_user_context()` : souvenirs structurés injectés dans le prompt |
+| `services/memory.py` | Toutes les requêtes SQL sur `conversations` et `memories` |
+| `services/extraction/memory_extractor.py` | Appel Ollama avec schéma JSON strict, validation Pydantic, liste blanche `MEMORY_KEYS` |
+| `services/vector_store.py` | Embeddings `nomic-embed-text`, écriture et recherche Qdrant |
+| `services/health.py` | `check_database()`, `check_ollama()`, `check_qdrant()` |
+| `services/agents/base.py` | Contrat `BaseAgent` : `name`, `description`, `execute()`, `describe()` |
+| `services/agents/agent_manager.py` | Registre des agents : `list_agents()`, `get()`, `make_plan()`, `gather_context()` |
+| `services/agents/*_agent.py` | `memory_agent`, `planner_agent`, `search_agent` |
+
+## Déroulement d'un message (`POST /chat`)
+
+1. `ask_athena(message)` lit les souvenirs structurés (`build_user_context()`).
+2. Il cherche les souvenirs proches dans Qdrant (`get_semantic_context()`), avec `limit=5`. Si Qdrant échoue, le dialogue continue sans.
+3. Il ajoute l'historique (`get_recent_conversations(limit=ATHENA_HISTORY_LIMIT)`), puis le message.
+4. Il appelle `ollama.chat` avec `ATHENA_CHAT_MODEL`.
+5. Il enregistre l'échange dans `conversations` et le texte dans Qdrant (échec toléré).
+6. La réponse part au client. Ensuite, `BackgroundTasks` lance `remember(message)` : `extract_memories_with_llm()` puis `save_memories()` (upsert sur `memory_key`).
+
+Conséquence : un fait appris n'est disponible qu'au message suivant.
+
+## Extraction mémoire
+
+- Le modèle reçoit `MEMORY_SCHEMA` (objet JSON, clés imposées, `additionalProperties: false`).
+- Les clés autorisées : `user_name`, `project_name`, `location`, `preferred_language`, `job`, `technologies`, `interests`.
+- Pydantic refuse les valeurs vides, trop courtes (< 2) ou trop longues (> 200).
+- Toute erreur (Ollama éteint, JSON invalide, base indisponible) est journalisée et n'interrompt jamais le dialogue.
+
+## Frontend (`apps/frontend/`)
+
+| Fichier | Rôle |
+| --- | --- |
+| `src/app/router.tsx` | Routes : `/`, `/chat`, `/memory`, `/agents`, `/settings` |
+| `src/layouts/MainLayout.tsx` | Barre latérale et zone de contenu |
+| `src/services/api.ts` | Tous les appels `fetch` vers l'API (`API_URL` ou `VITE_API_URL`) |
+| `src/pages/Dashboard.tsx` | Affiche l'état réel des services via `/health` |
+| `src/pages/Chat.tsx` | Envoi d'un message et affichage de la réponse |
+| `src/pages/Memory.tsx` | Liste, ajout, modification, suppression des souvenirs |
+| `src/pages/Agents.tsx` | Liste des agents lus via `/agents` |
+| `src/pages/Settings.tsx` | Adresse de l'API et test de connexion |
+
+## Variables d'environnement
+
+Voir `.env.example` à la racine. `services/api` charge le fichier avec `python-dotenv`.
+
+## Limites d'architecture actuelles
+
+- Pas d'authentification ni de rôles.
+- Pas de serveur d'agents orchestré : `memory_agent` et `planner_agent` sont appelés à la demande.
+- `search_agent` ne fait rien.
+- Les tests d'intégration écrivent dans la vraie base et ne sont pas lancés par la CI.

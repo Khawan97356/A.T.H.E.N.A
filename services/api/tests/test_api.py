@@ -1,0 +1,173 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services import main as main_module
+
+client = TestClient(app)
+
+
+def test_root():
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert response.json()["message"] == "ATHENA online"
+
+
+def test_agents_liste():
+    response = client.get("/agents")
+
+    assert response.status_code == 200
+
+    names = {
+        agent["name"]
+        for agent in response.json()["agents"]
+    }
+
+    assert names == {
+        "memory_agent",
+        "planner_agent",
+        "search_agent",
+    }
+
+
+def test_plan():
+    response = client.post("/plan", json={"goal": "Apprendre Rust"})
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["goal"] == "Apprendre Rust"
+    assert len(data["steps"]) > 0
+
+
+def test_plan_vide_refuse():
+    response = client.post("/plan", json={"goal": ""})
+
+    assert response.status_code == 422
+
+
+def test_run_agent_inconnu():
+    response = client.post(
+        "/agents/inconnu/run",
+        json={"input": "test"},
+    )
+
+    assert response.status_code == 404
+
+
+def test_run_memory_agent(monkeypatch):
+    monkeypatch.setattr(
+        main_module.agent_manager.memory_agent,
+        "execute",
+        lambda query: {
+            "memories": [
+                {"key": "user_name", "value": "Khawan"},
+            ]
+        },
+    )
+
+    response = client.post(
+        "/agents/memory_agent/run",
+        json={"input": "nom"},
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["agent"] == "memory_agent"
+    assert data["result"]["memories"][0]["value"] == "Khawan"
+
+
+def test_run_agent_en_erreur(monkeypatch):
+    def boom(query):
+        raise RuntimeError("base indisponible")
+
+    monkeypatch.setattr(
+        main_module.agent_manager.memory_agent,
+        "execute",
+        boom,
+    )
+
+    response = client.post(
+        "/agents/memory_agent/run",
+        json={"input": "nom"},
+    )
+
+    assert response.status_code == 503
+
+
+def test_health(monkeypatch):
+    monkeypatch.setattr(main_module, "check_database", lambda: True)
+    monkeypatch.setattr(main_module, "check_ollama", lambda: False)
+    monkeypatch.setattr(main_module, "check_qdrant", lambda: False)
+
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "database": True,
+        "ollama": False,
+        "qdrant": False,
+    }
+
+
+def test_create_memory_valide(monkeypatch):
+    saved = {}
+
+    monkeypatch.setattr(
+        main_module,
+        "save_memory",
+        lambda key, value: saved.update({key: value}),
+    )
+
+    response = client.post(
+        "/memories",
+        json={"key": "user_name", "value": "Khawan"},
+    )
+
+    assert response.status_code == 200
+    assert saved == {"user_name": "Khawan"}
+
+
+def test_create_memory_cle_invalide():
+    response = client.post(
+        "/memories",
+        json={"key": "Mon Nom!", "value": "Khawan"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_search_memories(monkeypatch):
+    monkeypatch.setattr(
+        main_module,
+        "search_memories",
+        lambda query, limit: [("location", "Kourou")],
+    )
+
+    response = client.get("/memories/search?q=kou")
+
+    assert response.status_code == 200
+    assert response.json()["memories"] == [
+        {"key": "location", "value": "Kourou"},
+    ]
+
+
+def test_conversations(monkeypatch):
+    class Row:
+        pass
+
+    monkeypatch.setattr(
+        main_module,
+        "get_conversations",
+        lambda limit: [("Bonjour", "Salut", None)],
+    )
+
+    response = client.get("/conversations")
+
+    assert response.status_code == 200
+    assert response.json()["conversations"] == [
+        {"message": "Bonjour", "response": "Salut", "created_at": None},
+    ]

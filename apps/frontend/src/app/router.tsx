@@ -5,6 +5,7 @@ import MainLayout from "../layouts/MainLayout";
 import Dashboard from "../pages/Dashboard";
 import Chat from "../pages/Chat";
 import Memory from "../pages/Memory";
+import Agents from "../pages/Agents";
 import Settings from "../pages/Settings";
 
 export const router = createBrowserRouter([
@@ -23,6 +24,10 @@ export const router = createBrowserRouter([
       {
         path: "memory",
         element: <Memory />,
+      },
+      {
+        path: "agents",
+        element: <Agents />,
       },
       {
         path: "settings",

@@ -1,62 +1,90 @@
-const API_URL = "http://localhost:8000";
+const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
-export async function sendMessage(message: string) {
-  const response = await fetch(`${API_URL}/chat`, {
-    method: "POST",
+export { API_URL };
+
+export type AgentInfo = {
+  name: string;
+  description: string;
+  status: string;
+};
+
+export type Health = {
+  database: boolean;
+  ollama: boolean;
+  qdrant: boolean;
+};
+
+export type MemoryItem = {
+  key: string;
+  value: string;
+};
+
+type JsonInit = {
+  method: string;
+  body: unknown;
+};
+
+function json({ method, body }: JsonInit): RequestInit {
+  return {
+    method,
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      message,
-    }),
+    body: JSON.stringify(body),
+  };
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, init);
+
+  if (!response.ok) {
+    throw new Error(`Erreur ${response.status}`);
+  }
+
+  return response.json() as Promise<T>;
+}
+
+export function sendMessage(message: string) {
+  return request<{ response: string }>(
+    "/chat",
+    json({ method: "POST", body: { message } })
+  );
+}
+
+export function getMemories() {
+  return request<{ memories: MemoryItem[] }>("/memories");
+}
+
+export function searchMemories(query: string) {
+  return request<{ memories: MemoryItem[] }>(
+    `/memories/search?q=${encodeURIComponent(query)}`
+  );
+}
+
+export function addMemory(key: string, value: string) {
+  return request<{ success: boolean }>(
+    "/memories",
+    json({ method: "POST", body: { key, value } })
+  );
+}
+
+export function deleteMemory(key: string) {
+  return request<{ success: boolean }>(`/memories/${key}`, {
+    method: "DELETE",
   });
-
-  return response.json();
 }
 
-export async function getMemories() {
-  const response = await fetch(
-    "http://localhost:8000/memories"
+export function updateMemory(key: string, value: string) {
+  return request<{ success: boolean }>(
+    `/memories/${key}`,
+    json({ method: "PUT", body: { value } })
   );
-  
-  return response.json();
 }
 
-export async function deleteMemory(key: string) {
-  const response = await fetch(
-    `http://localhost:8000/memories/${key}`,
-    {
-      method: "DELETE",
-    }
-  );
-
-  return response.json();
+export function getAgents() {
+  return request<{ agents: AgentInfo[] }>("/agents");
 }
 
-export async function updateMemory(
-  key: string,
-  value: string
-) {
-  const response = await fetch(
-    `http://localhost:8000/memories/${key}`,
-    {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        value,
-      }),
-    }
-  );
-
-  return response.json();
-}
-
-export async function getAgents() {
-  const response = await fetch(
-    "http://localhost:8000/agents"
-  );
-
-  return response.json();
+export function getHealth() {
+  return request<Health>("/health");
 }

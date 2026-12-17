@@ -1,30 +1,47 @@
+import { useEffect, useState } from "react";
+import { getAgents } from "../services/api";
+import type { AgentInfo } from "../services/api";
+
 export default function Agents() {
-  const agents = [
-    {
-      name: "Memory Agent",
-      description:
-        "Gère PostgreSQL et Qdrant",
-      status: "🟢",
-    },
-    {
-      name: "Search Agent",
-      description:
-        "Recherche web et documentation",
-      status: "🟢",
-    },
-    {
-      name: "Planner Agent",
-      description:
-        "Planification et objectifs",
-      status: "🟢",
-    },
-  ];
+  const [agents, setAgents] = useState<AgentInfo[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    loadAgents();
+  }, []);
+
+  async function loadAgents() {
+    setError("");
+
+    try {
+      const data = await getAgents();
+      setAgents(data.agents ?? []);
+    } catch {
+      setError("API injoignable. Lance uvicorn app.main:app depuis services/api.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   return (
     <div>
-      <h1 className="mb-6 text-3xl font-bold">
-        Agents ATHENA
-      </h1>
+      <div className="mb-6 flex items-center justify-between">
+        <h1 className="text-3xl font-bold">
+          Agents ATHENA
+        </h1>
+
+        <button
+          onClick={loadAgents}
+          className="rounded-lg bg-cyan-500 px-4 py-2 text-black"
+        >
+          Actualiser
+        </button>
+      </div>
+
+      {loading && <p>Chargement...</p>}
+
+      {error && <p className="text-red-400">{error}</p>}
 
       <div className="grid gap-4">
         {agents.map((agent) => (
@@ -37,7 +54,7 @@ export default function Agents() {
                 {agent.name}
               </h2>
 
-              <span>
+              <span className="text-sm text-green-400">
                 {agent.status}
               </span>
             </div>

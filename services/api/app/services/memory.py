@@ -36,6 +36,22 @@ def get_recent_conversations(limit: int = 10):
         return result.fetchall()
 
 
+def get_conversations(limit: int = 20):
+    """Historique complet (question, réponse, date), du plus récent au plus ancien."""
+    with engine.begin() as conn:
+        result = conn.execute(
+            text("""
+                SELECT message, response, created_at
+                FROM conversations
+                ORDER BY created_at DESC
+                LIMIT :limit
+            """),
+            {"limit": limit},
+        )
+
+        return result.fetchall()
+
+
 def get_memories(limit: int = DEFAULT_MEMORY_LIMIT):
     """Retourne les souvenirs les plus récents.
 
@@ -50,6 +66,39 @@ def get_memories(limit: int = DEFAULT_MEMORY_LIMIT):
                 LIMIT :limit
             """),
             {"limit": limit},
+        )
+
+        return result.fetchall()
+
+
+def search_memories(query: str, limit: int = DEFAULT_MEMORY_LIMIT):
+    """Recherche simple (sans accents ni majuscules) sur la clé ou la valeur."""
+    cleaned = query.strip()
+
+    if not cleaned:
+        return []
+
+    escaped = (
+        cleaned
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+
+    with engine.begin() as conn:
+        result = conn.execute(
+            text("""
+                SELECT memory_key, memory_value
+                FROM memories
+                WHERE memory_key ILIKE :pattern ESCAPE '\\'
+                   OR memory_value ILIKE :pattern ESCAPE '\\'
+                ORDER BY updated_at DESC, memory_key ASC
+                LIMIT :limit
+            """),
+            {
+                "pattern": f"%{escaped}%",
+                "limit": limit,
+            },
         )
 
         return result.fetchall()
@@ -89,6 +138,7 @@ def save_memories(memories: dict[str, str]) -> int:
 
     return len(memories)
 
+
 def update_memory(key: str, value: str) -> bool:
     with engine.begin() as conn:
         result = conn.execute(
@@ -107,6 +157,7 @@ def update_memory(key: str, value: str) -> bool:
 
         return result.rowcount > 0
 
+
 def delete_memory(key: str) -> bool:
     with engine.begin() as conn:
         result = conn.execute(
@@ -118,6 +169,7 @@ def delete_memory(key: str) -> bool:
         )
 
         return result.rowcount > 0
+
 
 def get_memory(key: str):
     with engine.begin() as conn:
@@ -133,4 +185,3 @@ def get_memory(key: str):
         )
 
         return result.scalar()
-

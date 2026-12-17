@@ -1,29 +1,55 @@
 import { useEffect, useState } from "react";
 import {
-  getMemories,
+  addMemory,
   deleteMemory,
+  getMemories,
   updateMemory,
 } from "../services/api";
-
-type MemoryItem = {
-  key: string;
-  value: string;
-};
+import type { MemoryItem } from "../services/api";
 
 export default function Memory() {
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [newKey, setNewKey] = useState("");
+  const [newValue, setNewValue] = useState("");
+  const [error, setError] = useState("");
 
   useEffect(() => {
     loadMemories();
   }, []);
 
   async function loadMemories() {
+    setError("");
+
     try {
       const data = await getMemories();
       setMemories(data.memories ?? []);
+    } catch {
+      setError("API injoignable");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleAdd() {
+    const key = newKey.trim().toLowerCase();
+    const value = newValue.trim();
+
+    if (!key || !value) {
+      return;
+    }
+
+    setError("");
+
+    try {
+      await addMemory(key, value);
+      setNewKey("");
+      setNewValue("");
+      await loadMemories();
+    } catch {
+      setError(
+        "Ajout refusé : clé en minuscules (chiffres et _ autorisés) et API joignable."
+      );
     }
   }
 
@@ -71,6 +97,31 @@ export default function Memory() {
           Actualiser
         </button>
       </div>
+
+      <div className="mb-6 flex flex-wrap gap-2 rounded-xl bg-zinc-900 p-4">
+        <input
+          value={newKey}
+          onChange={(e) => setNewKey(e.target.value)}
+          placeholder="clé (ex. user_name)"
+          className="rounded bg-zinc-800 px-3 py-2"
+        />
+
+        <input
+          value={newValue}
+          onChange={(e) => setNewValue(e.target.value)}
+          placeholder="valeur"
+          className="flex-1 rounded bg-zinc-800 px-3 py-2"
+        />
+
+        <button
+          onClick={handleAdd}
+          className="rounded bg-cyan-500 px-4 py-2 font-semibold text-black"
+        >
+          Ajouter
+        </button>
+      </div>
+
+      {error && <p className="mb-4 text-red-400">{error}</p>}
 
       {loading && <p>Chargement...</p>}
 

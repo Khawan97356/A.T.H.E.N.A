@@ -1,8 +1,9 @@
-class PlannerAgent:
+from app.services.agents.base import BaseAgent
 
-    @property
-    def name(self):
-        return "planner_agent"
+
+class PlannerAgent(BaseAgent):
+    name = "planner_agent"
+    description = "Découpe un objectif en étapes ordonnées."
 
     def execute(
         self,
