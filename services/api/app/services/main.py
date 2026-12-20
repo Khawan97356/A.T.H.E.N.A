@@ -16,6 +16,14 @@ from app.services.memory import (
     update_memory,
 )
 
+from app.repositories.plans import (
+    create_plan as save_plan,
+    get_plans,
+    get_plan,
+    update_step,
+    delete_plan,
+)
+
 logger = logging.getLogger(__name__)
 
 agent_manager = AgentManager()
@@ -57,6 +65,13 @@ class PlanRequest(BaseModel):
 
 class AgentRunRequest(BaseModel):
     input: str = Field(min_length=1, max_length=500)
+
+class CreatePlanRequest(BaseModel):
+    goal: str = Field(min_length=3, max_length=2000)
+
+
+class UpdateStepRequest(BaseModel):
+    completed: bool
 
 
 @app.post("/plan")
@@ -205,4 +220,81 @@ def run_agent(name: str, request: AgentRunRequest):
     return {
         "agent": name,
         "result": result,
+    }
+
+@app.post("/plans", status_code=201)
+def create_saved_plan(request: CreatePlanRequest):
+    """Génère un plan avec Qwen et l'enregistre."""
+
+    result = agent_manager.make_plan(request.goal)
+
+    plan_id = save_plan(
+        goal=result["goal"],
+        steps=result["steps"],
+    )
+
+    return get_plan(plan_id)
+
+
+@app.get("/plans")
+def list_saved_plans():
+    """Liste les plans enregistrés."""
+
+    return {
+        "plans": get_plans()
+    }
+
+
+@app.get("/plans/{plan_id}")
+def get_saved_plan(plan_id: int):
+    """Récupère un plan et ses étapes."""
+
+    plan = get_plan(plan_id)
+
+    if plan is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Plan introuvable",
+        )
+
+    return plan
+
+
+@app.patch("/plans/{plan_id}/steps/{step_id}")
+def update_saved_step(
+    plan_id: int,
+    step_id: int,
+    request: UpdateStepRequest,
+):
+    """Modifie l'état d'une étape."""
+
+    updated = update_step(
+        plan_id=plan_id,
+        step_id=step_id,
+        completed=request.completed,
+    )
+
+    if not updated:
+        raise HTTPException(
+            status_code=404,
+            detail="Étape introuvable",
+        )
+
+    return get_plan(plan_id)
+
+
+@app.delete("/plans/{plan_id}")
+def delete_saved_plan(plan_id: int):
+    """Supprime un plan."""
+
+    deleted = delete_plan(plan_id)
+
+    if not deleted:
+        raise HTTPException(
+            status_code=404,
+            detail="Plan introuvable",
+        )
+
+    return {
+        "success": True
     }

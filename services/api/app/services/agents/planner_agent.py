@@ -1,23 +1,78 @@
-from app.services.agents.base import BaseAgent
+"""Agent de planification ATHENA."""
+
+import json
+import logging
+import os
+
+from ollama import Client
+from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
+
+MODEL = os.getenv("ATHENA_CHAT_MODEL", "qwen3:8b")
+
+client = Client(timeout=120)
 
 
-class PlannerAgent(BaseAgent):
-    name = "planner_agent"
-    description = "Découpe un objectif en étapes ordonnées."
+class PlanResult(BaseModel):
+    goal: str
+    steps: list[str] = Field(min_length=1, max_length=10)
 
-    def execute(
-        self,
-        goal: str,
-    ) -> dict:
 
-        steps = [
-            "Analyser l'objectif",
-            "Découper en tâches",
-            "Prioriser les tâches",
-            "Créer un plan d'action",
-        ]
+class PlannerAgent:
 
-        return {
-            "goal": goal,
-            "steps": steps,
-        }
+    @property
+    def name(self) -> str:
+        return "planner_agent"
+
+    def execute(self, goal: str) -> dict:
+        goal = goal.strip()
+
+        if not goal:
+            raise ValueError("L'objectif ne peut pas être vide.")
+
+        system_prompt = """
+Tu es PlannerAgent, l'agent de planification d'ATHENA.
+
+Ta mission :
+- Analyser l'objectif de l'utilisateur.
+- Le décomposer en étapes concrètes.
+- Organiser les étapes dans un ordre logique.
+- Proposer des actions réalisables.
+- Répondre uniquement en français.
+- Ne jamais inventer des informations personnelles.
+
+Retourne un JSON conforme au schéma demandé.
+"""
+
+        response = client.chat(
+            model=MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": system_prompt,
+                },
+                {
+                    "role": "user",
+                    "content": goal,
+                },
+            ],
+            format=PlanResult.model_json_schema(),
+            options={
+                "temperature": 0.3,
+            },
+        )
+
+        try:
+            data = json.loads(response.message.content)
+            plan = PlanResult.model_validate(data)
+
+            return plan.model_dump()
+
+        except (ValueError, TypeError):
+            logger.exception(
+                "Impossible de valider le plan généré"
+            )
+            raise ValueError(
+                "ATHENA n'a pas pu générer un plan valide."
+            )

@@ -100,3 +100,41 @@ export function getAgents() {
 export function getHealth() {
   return request<Health>("/health");
 }
+
+export type PlanResponse = {
+  goal: string;
+  steps: string[];
+};
+
+export async function createPlan(
+  goal: string
+): Promise<PlanResponse> {
+  const response = await fetch(
+    "http://localhost:8000/plan",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ goal }),
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Erreur lors de la génération du plan : ${response.status}`
+    );
+  }
+
+  const data: PlanResponse = await response.json();
+
+  if (
+    typeof data.goal !== "string" ||
+    !Array.isArray(data.steps) ||
+    !data.steps.every((step) => typeof step === "string")
+  ) {
+    throw new Error("Réponse du PlannerAgent invalide.");
+  }
+
+  return data;
+}

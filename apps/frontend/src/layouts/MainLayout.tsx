@@ -1,4 +1,4 @@
-import { Outlet, Link } from "react-router-dom";
+import { Outlet, Link, NavLink } from "react-router-dom";
 
 
 export default function MainLayout() {
@@ -28,6 +28,13 @@ export default function MainLayout() {
       <main className="flex-1 overflow-y-auto p-6">
         <Outlet />
       </main>
+
+      <NavLink
+        to="/agents"
+        className="rounded-lg p-3 hover:bg-zinc-90"
+      >
+        Agents
+      </NavLink>
     </div>
   );
 }
