@@ -7,6 +7,8 @@ d7d21db : un appel au niveau module levait NameError au démarrage.
 from app.services import brain
 import app.services.brain as brain
 
+from types import SimpleNamespace
+
 
 def test_remember_enregistre_les_souvenirs(monkeypatch):
     saved = {}
@@ -79,7 +81,7 @@ def test_brain_response(
         lambda limit: sample_conversations,
     )
 
-    def fake_chat(model, messages, options):
+    def fake_chat(model, messages, options, tools=None):
 
         assert model == "qwen3:8b"
 
@@ -93,14 +95,15 @@ def test_brain_response(
             "content": "Quels sont mes objectifs ?",
         }
 
-        return {
-            "message": {
-                "content": (
+        return SimpleNamespace(
+            message=SimpleNamespace(
+                content=(
                     "Tu souhaites devenir "
                     "développeur au Canada."
-                )
-            }
-        }
+                ),
+                tool_calls=[],
+            )
+        )
 
     monkeypatch.setattr(
         brain,
@@ -162,11 +165,12 @@ def test_brain_without_qdrant(monkeypatch):
     monkeypatch.setattr(
         brain,
         "chat",
-        lambda model, messages, options: {
-            "message": {
-                "content": "Bonjour Khawan."
-            }
-        },
+        lambda model, messages, options, tools=None: SimpleNamespace(
+            message=SimpleNamespace(
+                content="Bonjour Khawan.",
+                tool_calls=[],
+            )
+        ),
     )
 
     monkeypatch.setattr(

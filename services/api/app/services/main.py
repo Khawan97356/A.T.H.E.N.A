@@ -4,6 +4,8 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from app.services.tools.registry import tool_manager
+
 from app.services.agents.agent_manager import AgentManager
 from app.services.brain import ask_athena, remember
 from app.services.health import check_database, check_ollama, check_qdrant
@@ -298,3 +300,25 @@ def delete_saved_plan(plan_id: int):
     return {
         "success": True
     }
+
+@app.get("/tools")
+def list_available_tools():
+    """Liste les outils enregistrés."""
+
+    return {
+        "tools": tool_manager.list_tools()
+    }
+
+
+@app.get("/tools/system")
+def get_system_information():
+    """Retourne les informations système."""
+
+    try:
+        return tool_manager.execute("system_info")
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        ) from error
