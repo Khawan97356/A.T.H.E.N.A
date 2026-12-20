@@ -7,6 +7,7 @@ import Chat from "../pages/Chat";
 import History from "../pages/History";
 import Memory from "../pages/Memory";
 import Agents from "../pages/Agents";
+import Tools from "../pages/Tools";
 import Settings from "../pages/Settings";
 
 export const router = createBrowserRouter([
@@ -33,6 +34,10 @@ export const router = createBrowserRouter([
       {
         path: "agents",
         element: <Agents />,
+      },
+      {
+        path: "tools",
+        element: <Tools />,
       },
       {
         path: "settings",

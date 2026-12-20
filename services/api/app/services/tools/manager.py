@@ -1,7 +1,11 @@
 """Gestionnaire des outils ATHENA."""
 
-from app.services.tools.base import BaseTool
+import logging
+
+from app.services.tools.base import BaseTool, PermissionLevel
 from app.services.tools.permissions import PermissionManager
+
+logger = logging.getLogger(__name__)
 
 
 class ToolManager:
@@ -18,8 +22,34 @@ class ToolManager:
 
         self.tools[tool.name] = tool
 
+    def get(self, name: str) -> BaseTool | None:
+        return self.tools.get(name)
+
     def list_tools(self) -> list[str]:
         return list(self.tools.keys())
+
+    def describe_tools(self) -> list[dict]:
+        return [
+            tool.describe()
+            for tool in self.tools.values()
+        ]
+
+    def get_ollama_schemas(
+        self,
+        allowed_permissions: tuple[PermissionLevel, ...] | None = None,
+    ) -> list[dict]:
+        schemas = []
+
+        for tool in self.tools.values():
+            if (
+                allowed_permissions is not None
+                and tool.permission not in allowed_permissions
+            ):
+                continue
+
+            schemas.append(tool.to_ollama_schema())
+
+        return schemas
 
     def execute(
         self,
@@ -39,9 +69,15 @@ class ToolManager:
             tool.permission,
             approved,
         ):
+            logger.warning(
+                "Exécution refusée pour l'outil %s (permission=%s)",
+                name,
+                tool.permission.value,
+            )
             return {
                 "success": False,
                 "error": "Permission refusée",
             }
 
+        logger.info("Exécution de l'outil %s", name)
         return tool.execute(**kwargs)

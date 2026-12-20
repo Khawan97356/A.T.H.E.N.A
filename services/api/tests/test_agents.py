@@ -1,8 +1,12 @@
+import json
+from types import SimpleNamespace
+
 from app.services.agents.agent_manager import AgentManager
 from app.services.agents.memory_agent import MemoryAgent
 from app.services.agents.planner_agent import PlannerAgent
 from app.services.agents.search_agent import SearchAgent
 from app.services.agents import memory_agent as memory_agent_module
+from app.services.agents import planner_agent as planner_agent_module
 
 
 def test_memory_agent_filtre(monkeypatch):
@@ -52,18 +56,42 @@ def test_manager_liste_les_agents():
     }
 
 
-def test_manager_plan():
+def test_manager_plan(monkeypatch):
+    def fake_chat(**kwargs):
+        return SimpleNamespace(
+            message=SimpleNamespace(
+                content=json.dumps({
+                    "goal": "Déployer ATHENA",
+                    "steps": ["Configurer l'environnement", "Démarrer l'API"],
+                })
+            )
+        )
+
+    monkeypatch.setattr(planner_agent_module.client, "chat", fake_chat)
+
     plan = AgentManager().make_plan("Déployer ATHENA")
 
     assert plan["goal"] == "Déployer ATHENA"
-    assert len(plan["steps"]) > 0
+    assert len(plan["steps"]) == 2
 
 
 def test_manager_get_inconnu():
     assert AgentManager().get("inconnu") is None
 
 
-def test_planner_agent():
+def test_planner_agent(monkeypatch):
+    def fake_chat(**kwargs):
+        return SimpleNamespace(
+            message=SimpleNamespace(
+                content=json.dumps({
+                    "goal": "Objectif",
+                    "steps": ["Étape 1"],
+                })
+            )
+        )
+
+    monkeypatch.setattr(planner_agent_module.client, "chat", fake_chat)
+
     assert PlannerAgent().execute("Objectif")["goal"] == "Objectif"
 
 

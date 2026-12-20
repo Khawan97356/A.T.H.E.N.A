@@ -1,8 +1,13 @@
 from app.services.tools.registry import tool_manager
 
 
-def test_system_tool_registered():
-    assert "system_info" in tool_manager.list_tools()
+def test_all_default_read_tools_registered():
+    tools = tool_manager.list_tools()
+
+    assert "system_info" in tools
+    assert "current_datetime" in tools
+    assert "search_memories" in tools
+    assert "search_docs" in tools
 
 
 def test_system_tool_execution():

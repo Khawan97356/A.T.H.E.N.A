@@ -76,6 +76,11 @@ class UpdateStepRequest(BaseModel):
     completed: bool
 
 
+class ToolExecuteRequest(BaseModel):
+    arguments: dict = Field(default_factory=dict)
+    approved: bool = False
+
+
 @app.post("/plan")
 def create_plan(
     request: PlanRequest
@@ -303,10 +308,11 @@ def delete_saved_plan(plan_id: int):
 
 @app.get("/tools")
 def list_available_tools():
-    """Liste les outils enregistrés."""
+    """Liste les outils enregistrés et leurs métadonnées."""
 
     return {
-        "tools": tool_manager.list_tools()
+        "tools": tool_manager.list_tools(),
+        "details": tool_manager.describe_tools(),
     }
 
 
@@ -322,3 +328,46 @@ def get_system_information():
             status_code=404,
             detail=str(error),
         ) from error
+
+
+@app.post("/tools/{name}/execute")
+def execute_tool_endpoint(name: str, request: ToolExecuteRequest):
+    """Exécute un outil enregistré selon son niveau de permission."""
+
+    tool = tool_manager.get(name)
+
+    if tool is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Outil inconnu : {name}",
+        )
+
+    try:
+        result = tool_manager.execute(
+            name,
+            approved=request.approved,
+            **request.arguments,
+        )
+    except (TypeError, ValueError) as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error),
+        ) from error
+    except Exception:
+        logger.warning("Outil %s indisponible", name, exc_info=True)
+        raise HTTPException(
+            status_code=503,
+            detail=f"Outil {name} indisponible",
+        ) from None
+
+    if not result.get("success", False):
+        if result.get("error") == "Permission refusée":
+            raise HTTPException(
+                status_code=403,
+                detail=result["error"],
+            )
+
+    return {
+        "tool": name,
+        "result": result,
+    }

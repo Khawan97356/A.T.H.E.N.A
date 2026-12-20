@@ -218,3 +218,85 @@ def test_remember(monkeypatch):
     assert result["technologies"] == "React, Python"
 
     assert saved["technologies"] == "React, Python"
+
+
+def test_brain_executes_read_tool_call(monkeypatch):
+    monkeypatch.setattr(brain, "build_user_context", lambda: "")
+    monkeypatch.setattr(brain, "get_semantic_context", lambda message, limit: "")
+    monkeypatch.setattr(brain, "get_recent_conversations", lambda limit: [])
+    monkeypatch.setattr(brain, "save_conversation", lambda message, response: None)
+    monkeypatch.setattr(brain, "store_memory", lambda text: None)
+
+    calls = []
+
+    def fake_chat(model, messages, options, tools=None):
+        calls.append({"messages": list(messages), "tools": tools})
+
+        if len(calls) == 1:
+            assert any(
+                tool["function"]["name"] == "search_docs"
+                for tool in tools
+            )
+            return SimpleNamespace(
+                message=SimpleNamespace(
+                    content="",
+                    tool_calls=[
+                        SimpleNamespace(
+                            function=SimpleNamespace(
+                                name="search_docs",
+                                arguments={"query": "qdrant"},
+                            )
+                        )
+                    ],
+                )
+            )
+
+        tool_messages = [m for m in messages if m.get("role") == "tool"]
+        assert len(tool_messages) == 1
+        assert tool_messages[0]["tool_name"] == "search_docs"
+        assert '"success": true' in tool_messages[0]["content"]
+
+        return SimpleNamespace(
+            message=SimpleNamespace(
+                content="Qdrant sert à la mémoire sémantique.",
+                tool_calls=[],
+            )
+        )
+
+    monkeypatch.setattr(brain, "chat", fake_chat)
+
+    answer = brain.ask_athena("À quoi sert Qdrant ?")
+
+    assert answer == "Qdrant sert à la mémoire sémantique."
+    assert len(calls) == 2
+
+
+def test_brain_refuses_sensitive_and_unknown_tools(monkeypatch):
+    from app.services.tools.base import BaseTool, PermissionLevel
+
+    class TempSensitiveTool(BaseTool):
+        @property
+        def name(self) -> str:
+            return "temp_sensitive"
+
+        @property
+        def permission(self) -> PermissionLevel:
+            return PermissionLevel.SENSITIVE
+
+        def execute(self, **kwargs) -> dict:
+            raise AssertionError("Ne doit jamais être exécuté depuis /chat")
+
+    monkeypatch.setitem(
+        brain.tool_manager.tools,
+        "temp_sensitive",
+        TempSensitiveTool(),
+    )
+
+    assert brain._execute_tool("unknown_tool", {}) == {
+        "success": False,
+        "error": "Outil inconnu",
+    }
+    assert brain._execute_tool("temp_sensitive", {}) == {
+        "success": False,
+        "error": "Outil non autorisé",
+    }

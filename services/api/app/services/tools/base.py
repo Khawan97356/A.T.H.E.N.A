@@ -22,6 +22,36 @@ class BaseTool(ABC):
     def permission(self) -> PermissionLevel:
         pass
 
+    @property
+    def description(self) -> str:
+        return ""
+
+    @property
+    def parameters(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {},
+            "required": [],
+        }
+
+    def describe(self) -> dict:
+        return {
+            "name": self.name,
+            "description": self.description,
+            "permission": self.permission.value,
+            "parameters": self.parameters,
+        }
+
+    def to_ollama_schema(self) -> dict:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": self.parameters,
+            },
+        }
+
     @abstractmethod
     def execute(self, **kwargs) -> dict:
         pass
