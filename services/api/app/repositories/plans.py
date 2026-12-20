@@ -102,9 +102,32 @@ def update_step(
     step_id: int,
     completed: bool,
 ) -> bool:
-    """Met à jour l'état d'une étape."""
+    """
+    Met à jour une étape et recalcule
+    automatiquement le statut du plan.
+    """
 
     with engine.begin() as conn:
+
+        # Verrouiller le plan pendant la modification.
+        plan = conn.execute(
+            text("""
+                SELECT id, status
+                FROM plans
+                WHERE id = :plan_id
+                FOR UPDATE
+            """),
+            {"plan_id": plan_id},
+        ).mappings().first()
+
+        if plan is None:
+            return False
+
+        # Ne pas modifier un plan annulé.
+        if plan["status"] == "cancelled":
+            return False
+
+        # Modifier l'étape.
         result = conn.execute(
             text("""
                 UPDATE plan_steps
@@ -119,7 +142,49 @@ def update_step(
             },
         )
 
-    return result.rowcount > 0
+        if result.rowcount == 0:
+            return False
+
+        # Calculer la progression.
+        counts = conn.execute(
+            text("""
+                SELECT
+                    COUNT(*) AS total,
+                    COUNT(*) FILTER (
+                        WHERE completed = TRUE
+                    ) AS finished
+                FROM plan_steps
+                WHERE plan_id = :plan_id
+            """),
+            {"plan_id": plan_id},
+        ).mappings().one()
+
+        # Un plan sans étapes ne peut pas être terminé.
+        is_completed = (
+            counts["total"] > 0
+            and counts["total"] == counts["finished"]
+        )
+
+        new_status = (
+            "completed" if is_completed else "active"
+        )
+
+        # Mettre à jour le statut global.
+        conn.execute(
+            text("""
+                UPDATE plans
+                SET
+                    status = :status,
+                    updated_at = NOW()
+                WHERE id = :plan_id
+            """),
+            {
+                "plan_id": plan_id,
+                "status": new_status,
+            },
+        )
+
+    return True
 
 
 def delete_plan(plan_id: int) -> bool:
