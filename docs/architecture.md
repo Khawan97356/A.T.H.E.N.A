@@ -32,10 +32,11 @@
 | `database/connection.py` | Moteur SQLAlchemy créé depuis `DATABASE_URL` |
 | `security/identity.py` | Dataclass `AuthenticatedUser` et garde `require_authenticated_user()` |
 | `security/auth.py` | Authentification Bearer optionnelle via `ATHENA_API_TOKEN` (`secrets.compare_digest`), appliquée à toutes les routes sauf `/` et `/health` |
-| `services/main.py` | Routes FastAPI (`/chat`, `/chat/stream`, `/memories`, `/conversations`, `/agents`, `/plans`, `/tools`, `/actions`, `/health`), modèles Pydantic, CORS |
+| `services/main.py` | Routes FastAPI (`/chat`, `/chat/stream`, `/memories`, `/conversations`, `/sessions`, `/agents`, `/plans`, `/tools`, `/actions`, `/health`), modèles Pydantic, CORS |
 | `services/brain.py` | `ask_athena()`, `ask_athena_stream()` (SSE) et `remember()` (extraction) |
 | `services/context.py` | `build_user_context()` : souvenirs structurés injectés dans le prompt |
 | `services/memory.py` | Requêtes SQL sur `conversations` et `memories`, consolidation des listes `technologies` / `interests` |
+| `services/sessions.py` | Sessions de conversation : création/mise à jour à chaque échange (`touch_session`), liste et détail, résumé déterministe de fin de session (`end_session`, `build_session_summary`) |
 | `services/extraction/memory_extractor.py` | Appel Ollama avec schéma JSON strict, validation Pydantic, liste blanche `MEMORY_KEYS` |
 | `services/vector_store.py` | Embeddings `nomic-embed-text`, écriture et recherche Qdrant |
 | `services/health.py` | `check_database()`, `check_ollama()`, `check_qdrant()` |
@@ -61,8 +62,16 @@
 3. Il ajoute l'historique (`get_recent_conversations(limit=ATHENA_HISTORY_LIMIT)`), puis le message.
 4. Il appelle `ollama.chat` avec `ATHENA_CHAT_MODEL` et les schémas d'outils `READ` générés par `tool_manager.get_ollama_schemas()`.
 5. Si le modèle demande des `tool_calls` (plafonnés à `MAX_TOOL_CALLS = 5`), seuls les outils `READ` enregistrés sont exécutés avec `approved=False`, puis leurs résultats JSON sont renvoyés au modèle pour générer la réponse finale.
-6. Il enregistre l'échange dans `conversations` et le texte dans Qdrant (échec toléré).
+6. Il enregistre l'échange dans `conversations` (rattaché à sa session si `session_id` est fourni) et le texte dans Qdrant (échec toléré).
 7. La réponse part au client. Ensuite, `BackgroundTasks` lance `remember(message)` : `extract_memories_with_llm()` puis `save_memories()` (upsert sur `memory_key`).
+
+## Sessions de conversation
+
+- Le Chat génère un identifiant de session (`crypto.randomUUID()`) et l'envoie avec chaque message (`session_id`).
+- À chaque échange, `save_conversation()` met à jour la ligne `conversation_sessions` (titre = premier message, compteur, `updated_at`) et rattache l'échange via `conversations.session_id`.
+- « Terminer la session » appelle `POST /sessions/{id}/end` : `end_session()` calcule un résumé déterministe (nombre d'échanges, début, dernière question, dernière réponse), le stocke dans `summary` et fixe `ended_at` (idempotent).
+- Un nouveau message dans une session terminée la rouvre et efface son résumé.
+- La page Historique liste les sessions (`GET /sessions`) et leur résumé.
 
 Conséquence : un fait appris n'est disponible qu'au message suivant.
 
@@ -84,8 +93,8 @@ Conséquence : un fait appris n'est disponible qu'au message suivant.
 | `src/services/plans.ts` | Appels `/plans` (plans persistés) |
 | `src/services/tools.ts` | Appels `/tools`, `/tools/config`, `/tools/{name}/execute`, `/actions/*` |
 | `src/pages/Dashboard.tsx` | Affiche l'état réel des services via `/health` |
-| `src/pages/Chat.tsx` | Envoi d'un message en streaming SSE et affichage des outils sollicités |
-| `src/pages/History.tsx` | Historique des échanges (`/conversations`) et journal d'actions filtrable (`/actions/logs`) |
+| `src/pages/Chat.tsx` | Envoi d'un message en streaming SSE, affichage des outils sollicités, session en cours et bouton « Terminer la session » (résumé enregistré) |
+| `src/pages/History.tsx` | Sessions avec leur résumé (`/sessions`), historique des échanges (`/conversations`) et journal d'actions filtrable (`/actions/logs`) |
 | `src/pages/Memory.tsx` | Liste, recherche, ajout, modification, suppression des souvenirs |
 | `src/pages/Agents.tsx` | Liste réelle des agents (`/agents`), exécution directe (`/agents/{name}/run`) et gestion des plans persistés |
 | `src/pages/Tools.tsx` | Outils enregistrés, politique serveur active (`allow_write`, `sensitive_enabled`, `auth_enabled`), validation des actions en attente |

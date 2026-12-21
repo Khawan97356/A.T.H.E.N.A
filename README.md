@@ -11,10 +11,10 @@ Le dépôt contient deux applications :
 
 ## Fonctionnalités
 
-- **Dialogue** : `POST /chat` (et `POST /chat/stream` en Server-Sent Events) combinent la mémoire structurée (PostgreSQL), les souvenirs sémantiques (Qdrant), l'historique récent et les outils locaux autorisés.
+- **Dialogue** : `POST /chat` (et `POST /chat/stream` en Server-Sent Events) combinent la mémoire structurée (PostgreSQL), les souvenirs sémantiques (Qdrant), l'historique récent et les outils locaux autorisés. Le client peut fournir `session_id` pour rattacher l'échange à une session.
 - **Mémoire automatique & consolidation** : après chaque réponse, un petit modèle (`qwen3:4b`) extrait les faits durables du message et les enregistre en tâche de fond. `technologies` et `interests` acceptent plusieurs valeurs et sont fusionnées sans doublons avec les valeurs existantes (plafonnées à 200 caractères).
 - **Mémoire manuelle** : lister, rechercher, ajouter, modifier et supprimer des souvenirs depuis l'interface ou l'API.
-- **Historique & audit** : la page Historique affiche les échanges enregistrés (`GET /conversations`) et le journal d'actions filtrable par statut (`GET /actions/logs`).
+- **Historique & audit** : la page Historique affiche les sessions avec leur résumé de fin (`GET /sessions`), les échanges enregistrés (`GET /conversations`) et le journal d'actions filtrable par statut (`GET /actions/logs`). Le bouton « Terminer la session » du Chat enregistre un résumé de fin en base (`POST /sessions/{id}/end`).
 - **Outils & actions validées** : `ToolManager` expose les outils `read`, `write` et `sensitive`. Par défaut, `SENSITIVE` est toujours bloqué et `WRITE` reste désactivé (`allow_write=False`). `ATHENA_ALLOW_WRITE=true` active les écritures uniquement si les contrôles de démarrage passent (journal d'audit et table des approbations opérationnels, politique de permission cohérente). Une écriture exécutée passe toujours par la chaîne d'approbation (`/actions/*`) : l'exécution directe est refusée et journalisée.
 - **Agents** : `memory_agent`, `planner_agent`, `search_agent`, listables et exécutables par l'API et depuis la page Agents. `search_agent` cherche par mots-clés dans `docs/*.md` et `README.md` (dossier modifiable avec `ATHENA_DOCS_DIR`).
 - **Authentification locale optionnelle** : définir `ATHENA_API_TOKEN` active une vérification `Authorization: Bearer <token>` (en temps constant) sur toutes les routes API sauf `/` et `/health`.
@@ -82,6 +82,9 @@ L'interface écoute sur `http://localhost:5173`. Elle appelle `http://localhost:
 | PUT | `/memories/{key}` | Modifier un souvenir `{value}` |
 | DELETE | `/memories/{key}` | Supprimer un souvenir |
 | GET | `/conversations?limit=20` | Historique des échanges |
+| GET | `/sessions?limit=20` | Sessions de conversation avec leur résumé de fin |
+| GET | `/sessions/{id}` | Session, résumé et échanges |
+| POST | `/sessions/{id}/end` | Terminer une session et enregistrer son résumé |
 | GET | `/agents` | Liste des agents |
 | POST | `/agents/{name}/run` | Exécuter un agent `{input}` |
 | POST | `/plan` | Demander un plan à `planner_agent` `{goal}` |
@@ -137,7 +140,7 @@ docs/                   Cahier des charges, architecture, base de données, feui
 services/api/
   app/
     database/           Connexion SQLAlchemy
-    migrations/         SQL (001–006) + lanceur `python -m app.migrations.run`
+    migrations/         SQL (001–007) + lanceur `python -m app.migrations.run`
     repositories/       Accès PostgreSQL (plans, actions, approbations)
     security/           Identité et authentification Bearer optionnelle
     services/           Brain, mémoire, contexte, agents, outils, santé, Qdrant

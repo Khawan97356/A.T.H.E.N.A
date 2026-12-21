@@ -3,6 +3,7 @@
 from sqlalchemy import text
 
 from app.database.connection import engine
+from app.services.sessions import touch_session
 
 DEFAULT_MEMORY_LIMIT = 30
 LIST_MEMORY_KEYS = frozenset({"technologies", "interests"})
@@ -54,16 +55,31 @@ def merge_list_memory_values(
     return ", ".join(kept) if kept else incoming[:max_length]
 
 
-def save_conversation(message: str, response: str):
+def save_conversation(
+    message: str,
+    response: str,
+    session_id: str | None = None,
+):
+    """Enregistre un échange.
+
+    Si session_id est fourni, l'échange est rattaché à sa session
+    (créée ou mise à jour dans la même transaction).
+    """
     with engine.begin() as conn:
+        db_session_id = None
+
+        if session_id:
+            db_session_id = touch_session(conn, session_id, message)
+
         conn.execute(
             text("""
-                INSERT INTO conversations (message, response)
-                VALUES (:message, :response)
+                INSERT INTO conversations (message, response, session_id)
+                VALUES (:message, :response, :session_id)
             """),
             {
                 "message": message,
                 "response": response,
+                "session_id": db_session_id,
             },
         )
 

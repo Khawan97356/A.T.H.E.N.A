@@ -76,6 +76,20 @@ export type ConversationItem = {
   created_at: string | null;
 };
 
+export type SessionItem = {
+  session_id: string;
+  title: string;
+  summary: string;
+  message_count: number;
+  started_at: string | null;
+  updated_at: string | null;
+  ended_at: string | null;
+};
+
+export type SessionDetail = SessionItem & {
+  conversations: ConversationItem[];
+};
+
 export type ChatStreamEvent =
   | { type: "tool"; tool: string; result: Record<string, unknown> }
   | { type: "delta"; content: string }
@@ -106,20 +120,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export function sendMessage(message: string) {
+export function sendMessage(message: string, sessionId?: string) {
   return request<{ response: string }>(
     "/chat",
-    json({ method: "POST", body: { message } })
+    json({
+      method: "POST",
+      body: sessionId ? { message, session_id: sessionId } : { message },
+    })
   );
 }
 
 export async function streamMessage(
   message: string,
-  onEvent: (event: ChatStreamEvent) => void
+  onEvent: (event: ChatStreamEvent) => void,
+  sessionId?: string
 ): Promise<string> {
   const response = await apiFetch(
     "/chat/stream",
-    json({ method: "POST", body: { message } })
+    json({
+      method: "POST",
+      body: sessionId ? { message, session_id: sessionId } : { message },
+    })
   );
 
   if (!response.ok) {
@@ -127,7 +148,7 @@ export async function streamMessage(
   }
 
   if (!response.body) {
-    const fallback = await sendMessage(message);
+    const fallback = await sendMessage(message, sessionId);
     onEvent({ type: "done", response: fallback.response });
     return fallback.response;
   }
@@ -198,6 +219,23 @@ export function updateMemory(key: string, value: string) {
 export function getConversations(limit = 20) {
   return request<{ conversations: ConversationItem[] }>(
     `/conversations?limit=${limit}`
+  );
+}
+
+export function getSessions(limit = 20) {
+  return request<{ sessions: SessionItem[] }>(`/sessions?limit=${limit}`);
+}
+
+export function getSession(sessionId: string) {
+  return request<SessionDetail>(
+    `/sessions/${encodeURIComponent(sessionId)}`
+  );
+}
+
+export function endSession(sessionId: string) {
+  return request<SessionItem>(
+    `/sessions/${encodeURIComponent(sessionId)}/end`,
+    { method: "POST" }
   );
 }
 

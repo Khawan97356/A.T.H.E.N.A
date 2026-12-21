@@ -298,12 +298,23 @@ def _prepare_chat_messages(message: str) -> list[dict]:
     return messages
 
 
-def _persist_exchange(message: str, answer: str) -> None:
+def _persist_exchange(
+    message: str,
+    answer: str,
+    session_id: str | None = None,
+) -> None:
     """Enregistre l'échange dans PostgreSQL et (en option) Qdrant."""
-    save_conversation(
-        message=message,
-        response=answer,
-    )
+    if session_id:
+        save_conversation(
+            message=message,
+            response=answer,
+            session_id=session_id,
+        )
+    else:
+        save_conversation(
+            message=message,
+            response=answer,
+        )
 
     try:
         store_memory(
@@ -327,7 +338,7 @@ def _extract_chunk_content(chunk) -> str:
     return getattr(message, "content", "") or ""
 
 
-def ask_athena(message: str) -> str:
+def ask_athena(message: str, session_id: str | None = None) -> str:
     """
     Génère une réponse avec :
 
@@ -390,12 +401,15 @@ def ask_athena(message: str) -> str:
     else:
         answer = response.message.content or ""
 
-    _persist_exchange(message, answer)
+    _persist_exchange(message, answer, session_id=session_id)
 
     return answer
 
 
-def ask_athena_stream(message: str) -> Iterator[dict]:
+def ask_athena_stream(
+    message: str,
+    session_id: str | None = None,
+) -> Iterator[dict]:
     """Variante en streaming d'ask_athena() émettant des événements structurés.
 
     Événements :
@@ -456,5 +470,5 @@ def ask_athena_stream(message: str) -> Iterator[dict]:
         if answer:
             yield {"type": "delta", "content": answer}
 
-    _persist_exchange(message, answer)
+    _persist_exchange(message, answer, session_id=session_id)
     yield {"type": "done", "response": answer}

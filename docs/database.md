@@ -14,7 +14,7 @@ cd services/api
 python -m app.migrations.run
 ```
 
-Le lanceur exécute chaque fichier `.sql` dans l'ordre alphabétique (`001` à `006`), en une transaction par fichier. Les fichiers ne doivent pas contenir `BEGIN` / `COMMIT`.
+Le lanceur exécute chaque fichier `.sql` dans l'ordre alphabétique (`001` à `007`), en une transaction par fichier. Les fichiers ne doivent pas contenir `BEGIN` / `COMMIT`.
 
 ### Table `conversations`
 
@@ -24,8 +24,26 @@ Le lanceur exécute chaque fichier `.sql` dans l'ordre alphabétique (`001` à `
 | `message` | `TEXT` | message de l'utilisateur |
 | `response` | `TEXT` | réponse d'ATHENA |
 | `created_at` | `TIMESTAMPTZ` | défaut `NOW()` |
+| `session_id` | `BIGINT` | FK `conversation_sessions(id)` (`ON DELETE SET NULL`), `NULL` pour les anciens échanges |
 
-Index : `conversations_created_at_idx (created_at DESC)`.
+Index : `conversations_created_at_idx (created_at DESC)`, `conversations_session_id_idx (session_id)`.
+
+### Table `conversation_sessions` (`007_conversation_sessions.sql`)
+
+Une session regroupe les échanges d'une conversation et garde le résumé de fin.
+
+| Colonne | Type | Détails |
+| --- | --- | --- |
+| `id` | `BIGSERIAL` | clé primaire |
+| `session_key` | `TEXT` | clé fournie par le client (Chat), **unique** |
+| `title` | `TEXT` | début du premier message (80 caractères max) |
+| `summary` | `TEXT` | résumé de fin de session, vide tant que la session n'est pas terminée |
+| `message_count` | `INTEGER` | nombre d'échanges rattachés |
+| `started_at` | `TIMESTAMPTZ` | début de la session |
+| `updated_at` | `TIMESTAMPTZ` | dernier échange ou fin de session |
+| `ended_at` | `TIMESTAMPTZ` | date de fin (`NULL` si la session est en cours) |
+
+Index : `conversation_sessions_key_key (session_key)` unique, `conversation_sessions_updated_at_idx (updated_at DESC)`.
 
 ### Table `memories`
 

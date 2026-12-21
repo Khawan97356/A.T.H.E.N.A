@@ -36,6 +36,13 @@ from app.services.memory import (
     search_memories,
     update_memory,
 )
+from app.services.sessions import (
+    SESSION_KEY_PATTERN,
+    end_session,
+    get_session,
+    get_session_conversations,
+    get_sessions,
+)
 
 from app.repositories.plans import (
     create_plan as save_plan,
@@ -69,6 +76,10 @@ app.add_middleware(
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
+    session_id: str | None = Field(
+        default=None,
+        pattern=SESSION_KEY_PATTERN,
+    )
 
 
 class MemoryUpdateRequest(BaseModel):
@@ -133,7 +144,7 @@ def root():
 
 @app.post("/chat", dependencies=AUTH_DEPENDENCIES)
 def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks):
-    response = ask_athena(request.message)
+    response = ask_athena(request.message, session_id=request.session_id)
 
     # L'extraction tourne après l'envoi de la réponse : elle n'ajoute pas
     # de latence au dialogue.
@@ -152,7 +163,10 @@ def chat_stream_endpoint(
     """Envoie la réponse d'ATHENA en Server-Sent Events (SSE)."""
 
     def event_stream():
-        for event in ask_athena_stream(request.message):
+        for event in ask_athena_stream(
+            request.message,
+            session_id=request.session_id,
+        ):
             payload = json.dumps(event, ensure_ascii=False)
             yield f"data: {payload}\n\n"
 
@@ -243,6 +257,47 @@ def conversations_endpoint(limit: int = Query(20, ge=1, le=100)):
             for message, response, created_at in rows
         ],
     }
+
+
+@app.get("/sessions", dependencies=AUTH_DEPENDENCIES)
+def sessions_endpoint(limit: int = Query(20, ge=1, le=100)):
+    """Liste les sessions de conversation avec leur résumé de fin."""
+
+    return {
+        "sessions": get_sessions(limit=limit),
+    }
+
+
+@app.get("/sessions/{session_id}", dependencies=AUTH_DEPENDENCIES)
+def session_detail_endpoint(session_id: str):
+    """Retourne une session, son résumé et ses échanges."""
+
+    session = get_session(session_id)
+
+    if session is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Session introuvable.",
+        )
+
+    session["conversations"] = get_session_conversations(session_id)
+
+    return session
+
+
+@app.post("/sessions/{session_id}/end", dependencies=AUTH_DEPENDENCIES)
+def end_session_endpoint(session_id: str):
+    """Termine une session et enregistre son résumé de fin en base."""
+
+    session = end_session(session_id)
+
+    if session is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Session introuvable.",
+        )
+
+    return session
 
 
 @app.get("/health")

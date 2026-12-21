@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { getConversations } from "../services/api";
-import type { ConversationItem } from "../services/api";
+import { getConversations, getSessions } from "../services/api";
+import type { ConversationItem, SessionItem } from "../services/api";
 import {
   getActionLogs,
   type ActionLogEntry,
@@ -39,8 +39,11 @@ function formatDate(value: string | null) {
 }
 
 export default function History() {
-  const [tab, setTab] = useState<"conversations" | "actions">("conversations");
+  const [tab, setTab] = useState<"sessions" | "conversations" | "actions">(
+    "sessions"
+  );
   const [statusFilter, setStatusFilter] = useState<ActionLogStatus | "">("");
+  const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [logs, setLogs] = useState<ActionLogEntry[]>([]);
   const [logsError, setLogsError] = useState("");
@@ -57,10 +60,17 @@ export default function History() {
     setLoading(true);
 
     try {
-      const [convResult, logsResult] = await Promise.allSettled([
+      const [sessionsResult, convResult, logsResult] = await Promise.allSettled([
+        getSessions(),
         getConversations(),
         getActionLogs(50, filter || undefined),
       ]);
+
+      if (sessionsResult.status === "fulfilled") {
+        setSessions(sessionsResult.value.sessions ?? []);
+      } else {
+        setSessions([]);
+      }
 
       if (convResult.status === "fulfilled") {
         setConversations(convResult.value.conversations ?? []);
@@ -93,6 +103,17 @@ export default function History() {
         <h1 className="text-3xl font-bold">Historique</h1>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTab("sessions")}
+            className={`rounded-lg px-4 py-2 text-sm font-medium ${
+              tab === "sessions"
+                ? "bg-cyan-500 text-black"
+                : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+            }`}
+          >
+            Sessions ({sessions.length})
+          </button>
           <button
             type="button"
             onClick={() => setTab("conversations")}
@@ -128,6 +149,47 @@ export default function History() {
       {loading && <p>Chargement...</p>}
 
       {error && <p className="text-red-400">{error}</p>}
+
+      {!loading && !error && tab === "sessions" && (
+        <>
+          {sessions.length === 0 ? (
+            <p className="text-zinc-400">
+              Aucune session enregistrée. Les messages du Chat sont rattachés à
+              la session en cours ; « Terminer la session » enregistre le résumé.
+            </p>
+          ) : (
+            <div className="grid gap-4">
+              {sessions.map((session) => (
+                <div
+                  key={session.session_id}
+                  className="rounded-xl bg-zinc-900 p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-cyan-400">
+                      {session.title || "Session sans titre"}
+                    </p>
+                    <p className="text-xs text-zinc-500">
+                      {formatDate(session.started_at)} · {session.message_count}{" "}
+                      échange{session.message_count > 1 ? "s" : ""} ·{" "}
+                      {session.ended_at ? "terminée" : "en cours"}
+                    </p>
+                  </div>
+
+                  {session.summary ? (
+                    <p className="mt-2 whitespace-pre-wrap text-sm text-zinc-200">
+                      {session.summary}
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-sm text-zinc-500">
+                      Pas encore de résumé (session non terminée).
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
 
       {!loading && !error && tab === "conversations" && (
         <>

@@ -298,7 +298,7 @@ def test_chat_stream_sse(monkeypatch):
     monkeypatch.setattr(
         main_module,
         "ask_athena_stream",
-        lambda message: iter([
+        lambda message, session_id=None: iter([
             {"type": "delta", "content": "Bonjour "},
             {"type": "delta", "content": "Khawan"},
             {"type": "done", "response": "Bonjour Khawan"},

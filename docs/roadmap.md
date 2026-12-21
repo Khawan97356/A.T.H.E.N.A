@@ -20,12 +20,13 @@
 - Unification des approbations : `tool_approvals` (`006_unify_approvals.sql`) sert désormais de table unique pour `/actions/*` et `ApprovalService`, avec expiration, transition atomique `pending → executing` et traçabilité `requested_by` / `decided_by`.
 - Activation contrôlée des écritures : `allow_write` ne s'active que si `ATHENA_ALLOW_WRITE=true` et si les contrôles de démarrage réussissent (`write_activation.py`) : journal d'audit configuré et sondé (`probe_audit_log`), table `tool_approvals` sondée (`probe_approvals_table`), politique de permission cohérente. Une écriture exige la chaîne d'approbation (`source` = `approved_action` / `approval_service` et `pending_action_id`) : l'exécution directe via `/tools/{name}/execute` est refusée et journalisée. Un audit manquant après écriture est signalé. Statut exposé par `/tools/config` (`write_activation`) et dans la page Outils.
 - Tests unitaires sans base ni Ollama, tests d'intégration séparés, CI GitHub Actions (`python -m app.migrations.run`).
+- Historique par session : chaque session de conversation (`conversation_sessions`, `007_conversation_sessions.sql`) regroupe ses échanges et conserve un résumé de fin en base (`POST /sessions/{id}/end`, `GET /sessions`, `GET /sessions/{id}`). Le Chat envoie un identifiant de session et propose « Terminer la session » ; la page Historique affiche les sessions et leur résumé.
 
 ## Prochaines étapes
 
 ### Court terme
 
-1. **Historique par session** : résumé de fin de conversation conservé en base.
+1. ~~Historique par session : résumé de fin de conversation conservé en base.~~ (fait)
 
 ### Moyen terme
 
