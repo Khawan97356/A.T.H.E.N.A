@@ -2,6 +2,7 @@
 
 from app.repositories.actions import log_action
 from app.services.tools.apps_tool import OpenAppTool
+from app.services.tools.command_tool import RunCommandTool
 from app.services.tools.datetime_tool import DateTimeTool
 from app.services.tools.docs_tool import DocsSearchTool
 from app.services.tools.files_tool import (
@@ -31,6 +32,7 @@ tool_manager.register(ReadDocumentTool())
 tool_manager.register(CreateFolderTool())
 tool_manager.register(CreateFileTool())
 tool_manager.register(OrganizeFilesTool())
+tool_manager.register(RunCommandTool())
 
 # Outils sensibles (nécessitent validation utilisateur)
 tool_manager.register(OpenAppTool())

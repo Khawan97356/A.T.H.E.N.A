@@ -49,8 +49,8 @@
 | `services/tools/registry.py` | Registre global des outils autorisés (`audit_logger=log_action`) puis `configure_write_access(tool_manager)` |
 | `services/tools/write_activation.py` | Activation contrôlée de `allow_write` : `ATHENA_ALLOW_WRITE=true` + contrôles (audit configuré et sondé, `tool_approvals` sondé, politique de permission) ; statut dans `GET /tools/config` (`write_activation`) |
 | `services/tools/approval_service.py` | Service d'approbation atomique lié à `tool_approvals` (couche préparatoire avec vérification d'acteur) |
-| `services/tools/security.py` | Listes blanches des dossiers, extensions et applications autorisés |
-| `services/tools/*.py` | Outils `read` (`system_info`, `current_datetime`, `search_memories`, `search_docs`, `search_files`, `read_document`), `write` (`create_folder`, `create_file`, `organize_files`) et `sensitive` (`open_app`) |
+| `services/tools/security.py` | Listes blanches des dossiers, extensions, applications et commandes autorisés (`get_allowed_commands`, `get_command_timeout`) |
+| `services/tools/*.py` | Outils `read` (`system_info`, `current_datetime`, `search_memories`, `search_docs`, `search_files`, `read_document`), `write` (`create_folder`, `create_file`, `organize_files`, `run_command`) et `sensitive` (`open_app`) |
 | `repositories/plans.py` | Persistance PostgreSQL des plans et calcul automatique du statut (`active` / `completed`) |
 | `repositories/actions.py` | Adaptateur unifié déléguant les demandes à `approvals.py` (`tool_approvals`) + journal `action_logs` |
 | `repositories/approvals.py` | Repository canonique atomique de `tool_approvals` (expiration, identité, résultat/erreur) |
@@ -121,5 +121,6 @@ Voir `.env.example` à la racine. `services/api` charge le fichier avec `python-
 
 - Authentification optionnelle par jeton partagé (`ATHENA_API_TOKEN`) : pas encore de comptes utilisateurs complets ni de rôles branchés sur `athena_users`.
 - Les actions `SENSITIVE` restent toujours désactivées et `WRITE` est désactivé par défaut (`allow_write=False`). L'activation par `ATHENA_ALLOW_WRITE=true` exige des contrôles de démarrage réussis ; une écriture ne s'exécute que via la chaîne d'approbation.
+- Le contrôle du PC passe par l'outil `run_command` : liste blanche de commandes (`ATHENA_ALLOWED_COMMANDS`, vide par défaut), dossier de travail dans `ATHENA_ALLOWED_DIRS`, sans shell, délai borné (`ATHENA_COMMAND_TIMEOUT`), sortie tronquée (20 000 caractères) et chaîne d'approbation obligatoire (niveau écriture).
 - `search_agent` interroge DuckDuckGo (sans clé API) seulement si `ATHENA_WEB_SEARCH_ENABLED=true` ; une panne réseau est tolérée et les résultats locaux restent renvoyés.
 - Les tests d'intégration écrivent dans la vraie base ; la CI les lance avec PostgreSQL, Qdrant et un faux serveur Ollama (`services/api/scripts/fake_ollama.py`).

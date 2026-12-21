@@ -37,6 +37,10 @@ DEFAULT_ALLOWED_APPS: dict[str, list[str]] = {
     "text_editor": ["gnome-text-editor"],
 }
 
+# Aucune commande n'est autorisée par défaut : l'utilisateur doit définir
+# ATHENA_ALLOWED_COMMANDS (objet JSON nom logique -> commande ou liste d'arguments).
+DEFAULT_ALLOWED_COMMANDS: dict[str, list[str]] = {}
+
 
 def get_max_document_bytes() -> int:
     """Taille maximale lue ou écrite pour un document (octets)."""
@@ -115,6 +119,54 @@ def resolve_allowed_path(
         raise ValueError(f"Chemin introuvable : {raw_path}")
 
     return resolved
+
+
+def get_command_timeout() -> int:
+    """Délai maximal d'une commande autorisée (secondes, 1 à 60)."""
+
+    raw = os.getenv("ATHENA_COMMAND_TIMEOUT", "10")
+    try:
+        value = int(raw)
+    except ValueError:
+        return 10
+    return max(1, min(value, 60))
+
+
+def get_allowed_commands() -> dict[str, list[str]]:
+    """
+    Retourne la liste blanche des commandes autorisées (nom logique -> argv).
+    Configurable via ATHENA_ALLOWED_COMMANDS au format JSON.
+    """
+
+    raw = os.getenv("ATHENA_ALLOWED_COMMANDS", "").strip()
+    if not raw:
+        return dict(DEFAULT_ALLOWED_COMMANDS)
+
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            "ATHENA_ALLOWED_COMMANDS doit être un objet JSON valide."
+        ) from error
+
+    if not isinstance(parsed, dict):
+        raise ValueError("ATHENA_ALLOWED_COMMANDS doit être un objet JSON.")
+
+    commands: dict[str, list[str]] = {}
+    for name, command in parsed.items():
+        if not isinstance(name, str) or not name.strip():
+            continue
+        if isinstance(command, str) and command.strip():
+            # Une chaîne simple est découpée en un seul exécutable (sans args).
+            commands[name.strip().lower()] = [command.strip()]
+        elif (
+            isinstance(command, list)
+            and command
+            and all(isinstance(part, str) and part.strip() for part in command)
+        ):
+            commands[name.strip().lower()] = [part.strip() for part in command]
+
+    return commands
 
 
 def get_allowed_apps() -> dict[str, list[str]]:

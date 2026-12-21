@@ -12,6 +12,7 @@ from app.services.tools.registry import tool_manager
 from app.services.tools.security import (
     ALLOWED_DOCUMENT_EXTENSIONS,
     get_allowed_apps,
+    get_allowed_commands,
     get_allowed_dirs,
 )
 from app.repositories.actions import (
@@ -554,6 +555,7 @@ def get_tools_config():
     return {
         "allowed_dirs": [str(path) for path in get_allowed_dirs()],
         "allowed_apps": sorted(get_allowed_apps().keys()),
+        "allowed_commands": sorted(get_allowed_commands().keys()),
         "allowed_extensions": sorted(ALLOWED_DOCUMENT_EXTENSIONS),
         "allow_write": tool_manager.allow_write,
         "write_activation": tool_manager.write_activation,

@@ -24,6 +24,7 @@
 - Panneau de plans : la page Plans lance `/plan` depuis l'interface, affiche les étapes et permet de les enregistrer (`POST /plans` accepte des `steps` déjà générées, sans rappeler Qwen).
 - Recherche sémantique dans l'interface : la page Mémoire interroge `GET /memories/semantic` (Qdrant) et affiche les souvenirs proches d'une question avec leur score de proximité.
 - Recherche web dans `search_agent` : si `ATHENA_WEB_SEARCH_ENABLED=true`, l'agent ajoute des résultats DuckDuckGo (source `web`, avec `url`) aux résultats locaux ; délai réglable avec `ATHENA_WEB_SEARCH_TIMEOUT`. Une panne web est tolérée.
+- Contrôle du PC : outil `run_command` (niveau écriture) limité à une liste blanche de commandes (`ATHENA_ALLOWED_COMMANDS`, vide par défaut) et aux dossiers autorisés (`ATHENA_ALLOWED_DIRS`), sans shell, avec délai maximal (`ATHENA_COMMAND_TIMEOUT`) et sortie tronquée. Il exige l'activation des écritures et la chaîne d'approbation.
 
 ## Prochaines étapes
 
@@ -39,7 +40,7 @@
 
 ### Long terme
 
-9. **Contrôle du PC** derrière une liste blanche de commandes et de dossiers.
+9. ~~**Contrôle du PC** derrière une liste blanche de commandes et de dossiers.~~ (fait)
 10. **Interaction vocale** : reconnaissance et synthèse locales.
 11. **Vision locale** : lecture d'une capture d'écran par un modèle Ollama dédié.
 12. **Automatisations** : tâches planifiées avec journal d'exécution.

@@ -26,6 +26,7 @@ export type ToolsResponse = {
 export type ToolsConfig = {
   allowed_dirs: string[];
   allowed_apps: string[];
+  allowed_commands?: string[];
   allowed_extensions: string[];
   allow_write?: boolean;
   write_activation?: {

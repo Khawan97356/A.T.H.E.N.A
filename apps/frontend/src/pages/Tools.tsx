@@ -255,6 +255,14 @@ export default function Tools() {
                 {config.allowed_apps.join(", ") || "Aucune"}
               </p>
             </div>
+            <div>
+              <p className="font-semibold text-zinc-200">
+                Commandes autorisées
+              </p>
+              <p className="mt-1 font-mono text-zinc-400">
+                {(config.allowed_commands ?? []).join(", ") || "Aucune"}
+              </p>
+            </div>
           </div>
           <div className="flex flex-wrap gap-2 border-t border-zinc-800 pt-3">
             <span
