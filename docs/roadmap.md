@@ -12,17 +12,20 @@
 - `search_agent` : recherche par mots-clés dans `docs/*.md` et `README.md`, résultats classés par pertinence avec extrait.
 - Extraction mémoire : `technologies` et `interests` acceptent une liste JSON (stockée en texte séparé par des virgules).
 - Interface React : Dashboard avec état réel des services, Chat, Historique (`/conversations`), Mémoire (ajout et recherche inclus), Agents (avec gestion et suivi des plans), Outils (`/tools`), Paramètres.
-- Tests unitaires sans base ni Ollama, tests d'intégration séparés, CI GitHub Actions (unitaires API, intégration avec PostgreSQL + Qdrant + faux Ollama, build du front).
+- Authentification locale optionnelle : jeton Bearer `ATHENA_API_TOKEN` (vérification en temps constant) protégeant les routes API sauf `/` et `/health`, configurable côté front dans Paramètres.
+- Streaming des réponses : endpoint `POST /chat/stream` (SSE) consommé par la page Chat avec affichage des outils sollicités.
+- Consolidation mémoire : fusion sans doublons des clés de type liste (`technologies`, `interests`) dans `save_memories()`.
+- Exécution directe d'agents dans la page Agents (`GET /agents` + `POST /agents/{name}/run`).
+- Journal d'audit filtrable dans la page Historique (`GET /actions/logs`) et affichage de la politique serveur active dans la page Outils (`GET /tools/config`).
+- Unification des approbations : `tool_approvals` (`006_unify_approvals.sql`) sert désormais de table unique pour `/actions/*` et `ApprovalService`, avec expiration, transition atomique `pending → executing` et traçabilité `requested_by` / `decided_by`.
+- Tests unitaires sans base ni Ollama (118 tests), tests d'intégration séparés, CI GitHub Actions (`python -m app.migrations.run`).
 
 ## Prochaines étapes
 
 ### Court terme
 
-1. **Authentification locale** : jeton simple pour protéger l'API si elle n'écoute plus seulement sur `localhost`.
-2. **Bouton « Exécuter » dans la page Agents** : lancer `/agents/{name}/run` depuis l'interface et afficher le résultat.
-3. **Historique par session** : résumé de fin de conversation conservé en base.
-4. **Consolidation mémoire** : détecter les faits contradictoires et garder le plus récent.
-5. **Streaming des réponses** : envoyer la réponse au fil de l'eau (`StreamingResponse`).
+1. **Historique par session** : résumé de fin de conversation conservé en base.
+2. **Activation contrôlée des écritures** : valider l'audit et la chaîne d'approbation avant d'activer `allow_write=True`.
 
 ### Moyen terme
 

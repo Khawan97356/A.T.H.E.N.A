@@ -283,7 +283,14 @@ def test_actions_api_workflow(tmp_path, monkeypatch):
     store: dict[int, dict] = {}
     logs: list[dict] = []
 
-    def fake_create_pending(tool_name, permission, arguments=None, reason="", source="api"):
+    def fake_create_pending(
+        tool_name,
+        permission,
+        arguments=None,
+        reason="",
+        source="api",
+        requested_by=None,
+    ):
         action_id = len(store) + 1
         row = {
             "id": action_id,
@@ -292,6 +299,8 @@ def test_actions_api_workflow(tmp_path, monkeypatch):
             "arguments": arguments or {},
             "reason": reason,
             "source": source,
+            "requested_by": str(requested_by) if requested_by else None,
+            "decided_by": None,
             "status": "pending",
             "result": None,
             "error": None,
@@ -302,19 +311,21 @@ def test_actions_api_workflow(tmp_path, monkeypatch):
         store[action_id] = row
         return dict(row)
 
-    def fake_claim(action_id):
+    def fake_claim(action_id, decided_by=None):
         row = store.get(action_id)
         if not row or row["status"] != "pending":
             return None
-        row["status"] = "approved"
+        row["status"] = "executing"
+        row["decided_by"] = str(decided_by) if decided_by else None
         return dict(row)
 
-    def fake_reject(action_id, reason=""):
+    def fake_reject(action_id, reason="", decided_by=None):
         row = store.get(action_id)
         if not row or row["status"] != "pending":
             return None
         row["status"] = "rejected"
         row["error"] = reason
+        row["decided_by"] = str(decided_by) if decided_by else None
         return dict(row)
 
     def fake_finalize(action_id, status, result=None, error=None):

@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import { getConversations } from "../services/api";
 import type { ConversationItem } from "../services/api";
-import { getActionLogs, type ActionLogEntry } from "../services/tools";
+import {
+  getActionLogs,
+  type ActionLogEntry,
+  type ActionLogStatus,
+} from "../services/tools";
 
 const STATUS_STYLES: Record<ActionLogEntry["status"], string> = {
   executed: "bg-emerald-950 text-emerald-300 border-emerald-800",
@@ -36,28 +40,48 @@ function formatDate(value: string | null) {
 
 export default function History() {
   const [tab, setTab] = useState<"conversations" | "actions">("conversations");
+  const [statusFilter, setStatusFilter] = useState<ActionLogStatus | "">("");
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [logs, setLogs] = useState<ActionLogEntry[]>([]);
+  const [logsError, setLogsError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    void loadAll();
-  }, []);
+    void loadAll(statusFilter);
+  }, [statusFilter]);
 
-  async function loadAll() {
+  async function loadAll(filter: ActionLogStatus | "" = statusFilter) {
     setError("");
+    setLogsError("");
     setLoading(true);
 
     try {
-      const [convData, logsResult] = await Promise.all([
+      const [convResult, logsResult] = await Promise.allSettled([
         getConversations(),
-        getActionLogs(50).catch(() => ({ logs: [] })),
+        getActionLogs(50, filter || undefined),
       ]);
-      setConversations(convData.conversations ?? []);
-      setLogs(logsResult.logs ?? []);
-    } catch {
-      setError("API injoignable. Lance uvicorn app.main:app depuis services/api.");
+
+      if (convResult.status === "fulfilled") {
+        setConversations(convResult.value.conversations ?? []);
+      } else {
+        setError(
+          convResult.reason instanceof Error
+            ? convResult.reason.message
+            : "API injoignable. Lance uvicorn app.main:app depuis services/api."
+        );
+      }
+
+      if (logsResult.status === "fulfilled") {
+        setLogs(logsResult.value.logs ?? []);
+      } else {
+        setLogs([]);
+        setLogsError(
+          logsResult.reason instanceof Error
+            ? logsResult.reason.message
+            : "Impossible de charger le journal d'actions."
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -136,9 +160,36 @@ export default function History() {
         </>
       )}
 
-      {!loading && !error && tab === "actions" && (
-        <>
-          {logs.length === 0 ? (
+      {!loading && tab === "actions" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="action-status-filter" className="text-sm text-zinc-400">
+              Statut :
+            </label>
+            <select
+              id="action-status-filter"
+              value={statusFilter}
+              onChange={(event) =>
+                setStatusFilter(event.target.value as ActionLogStatus | "")
+              }
+              className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm outline-none focus:border-cyan-500"
+            >
+              <option value="">Tous</option>
+              <option value="executed">Exécutée</option>
+              <option value="pending">En attente</option>
+              <option value="denied">Refusée (permission)</option>
+              <option value="rejected">Refusée</option>
+              <option value="failed">Échouée</option>
+            </select>
+          </div>
+
+          {logsError && (
+            <p role="alert" className="rounded-lg bg-red-950 p-3 text-sm text-red-300">
+              {logsError}
+            </p>
+          )}
+
+          {!logsError && logs.length === 0 ? (
             <p className="text-zinc-400">
               Aucune action enregistrée pour le moment.
             </p>
@@ -182,7 +233,7 @@ export default function History() {
               ))}
             </div>
           )}
-        </>
+        </div>
       )}
     </div>
   );

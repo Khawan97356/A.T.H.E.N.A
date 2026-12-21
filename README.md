@@ -11,11 +11,13 @@ Le dépôt contient deux applications :
 
 ## Fonctionnalités
 
-- **Dialogue** : `POST /chat` combine la mémoire structurée (PostgreSQL), les souvenirs sémantiques (Qdrant) et l'historique récent.
-- **Mémoire automatique** : après chaque réponse, un petit modèle (`qwen3:4b`) extrait les faits durables du message et les enregistre en tâche de fond. `technologies` et `interests` acceptent plusieurs valeurs (liste JSON, stockée séparée par des virgules).
+- **Dialogue** : `POST /chat` (et `POST /chat/stream` en Server-Sent Events) combinent la mémoire structurée (PostgreSQL), les souvenirs sémantiques (Qdrant), l'historique récent et les outils locaux autorisés.
+- **Mémoire automatique & consolidation** : après chaque réponse, un petit modèle (`qwen3:4b`) extrait les faits durables du message et les enregistre en tâche de fond. `technologies` et `interests` acceptent plusieurs valeurs et sont fusionnées sans doublons avec les valeurs existantes (plafonnées à 200 caractères).
 - **Mémoire manuelle** : lister, rechercher, ajouter, modifier et supprimer des souvenirs depuis l'interface ou l'API.
-- **Historique** : la page Historique affiche les échanges enregistrés (`GET /conversations`).
-- **Agents** : `memory_agent`, `planner_agent`, `search_agent`, listables et exécutables par l'API. `search_agent` cherche par mots-clés dans `docs/*.md` et `README.md` (dossier modifiable avec `ATHENA_DOCS_DIR`).
+- **Historique & audit** : la page Historique affiche les échanges enregistrés (`GET /conversations`) et le journal d'actions filtrable par statut (`GET /actions/logs`).
+- **Outils & actions validées** : `ToolManager` expose les outils `read`, `write` et `sensitive`. Par défaut, `SENSITIVE` est toujours bloqué et `WRITE` reste désactivé (`allow_write=False`) jusqu'à validation complète de la couche d'autorisation.
+- **Agents** : `memory_agent`, `planner_agent`, `search_agent`, listables et exécutables par l'API et depuis la page Agents. `search_agent` cherche par mots-clés dans `docs/*.md` et `README.md` (dossier modifiable avec `ATHENA_DOCS_DIR`).
+- **Authentification locale optionnelle** : définir `ATHENA_API_TOKEN` active une vérification `Authorization: Bearer <token>` (en temps constant) sur toutes les routes API sauf `/` et `/health`.
 - **Santé** : `/health` vérifie la base, Ollama et Qdrant.
 
 ## Prérequis
@@ -48,7 +50,7 @@ source .venv/bin/activate          # Windows : .venv\Scripts\activate
 pip install -r requirements.txt
 cp ../../.env.example ../../.env   # puis adapter si besoin
 
-python -m migrations.run
+python -m app.migrations.run
 python ../../create_qdrant_collection.py
 
 uvicorn app.main:app --reload
@@ -73,6 +75,7 @@ L'interface écoute sur `http://localhost:5173`. Elle appelle `http://localhost:
 | GET | `/` | Message de vie |
 | GET | `/health` | État de la base, d'Ollama et de Qdrant |
 | POST | `/chat` | Question → réponse ; extraction mémoire en arrière-plan |
+| POST | `/chat/stream` | Réponse en streaming SSE (`tool`, `delta`, `done`) |
 | GET | `/memories?limit=30` | Liste des souvenirs |
 | GET | `/memories/search?q=...` | Recherche dans les clés et les valeurs |
 | POST | `/memories` | Ajouter un souvenir `{key, value}` |
@@ -82,6 +85,17 @@ L'interface écoute sur `http://localhost:5173`. Elle appelle `http://localhost:
 | GET | `/agents` | Liste des agents |
 | POST | `/agents/{name}/run` | Exécuter un agent `{input}` |
 | POST | `/plan` | Demander un plan à `planner_agent` `{goal}` |
+| GET / POST | `/plans` | Lister ou créer et enregistrer un plan |
+| GET / DELETE | `/plans/{id}` | Lire ou supprimer un plan |
+| PATCH | `/plans/{id}/steps/{step_id}` | Cocher/décocher une étape |
+| GET | `/tools` | Liste et schémas des outils enregistrés |
+| GET | `/tools/config` | Dossiers/apps autorisés et politique active (`allow_write`, `sensitive_enabled`, `auth_enabled`) |
+| POST | `/tools/{name}/execute` | Exécuter un outil (soumis à `ToolManager`) |
+| GET | `/actions/pending` | Lister les demandes d'actions en attente |
+| POST | `/actions/request` | Proposer une action pour validation |
+| POST | `/actions/{id}/approve` | Valider et tenter l'exécution d'une action |
+| POST | `/actions/{id}/reject` | Refuser une action en attente |
+| GET | `/actions/logs` | Journal d'audit des outils et actions (filtrable par `tool_name` / `status`) |
 
 ## Variables d'environnement
 
@@ -99,6 +113,10 @@ Voir [`.env.example`](.env.example) :
 | `QDRANT_HOST` / `QDRANT_PORT` | `localhost` / `6333` | Serveur Qdrant |
 | `ATHENA_EMBED_MODEL` | `nomic-embed-text` | Modèle d'embeddings |
 | `ATHENA_DOCS_DIR` | `docs/` du dépôt | Dossier lu par `search_agent` |
+| `ATHENA_ALLOWED_DIRS` | `docs/` et `workspace/` | Dossiers autorisés pour les outils fichiers |
+| `ATHENA_MAX_DOCUMENT_BYTES` | `200000` | Taille maximale d'un document lu/écrit |
+| `ATHENA_ALLOWED_APPS` | Liste intégrée | Liste blanche JSON des applications pour `open_app` |
+| `ATHENA_API_TOKEN` | — (désactivé) | Jeton Bearer optionnel protégeant l'API (sauf `/` et `/health`) |
 
 ## Tests
 
@@ -118,9 +136,11 @@ docs/                   Cahier des charges, architecture, base de données, feui
 services/api/
   app/
     database/           Connexion SQLAlchemy
-    services/           Brain, mémoire, contexte, agents, santé, Qdrant
+    migrations/         SQL (001–006) + lanceur `python -m app.migrations.run`
+    repositories/       Accès PostgreSQL (plans, actions, approbations)
+    security/           Identité et authentification Bearer optionnelle
+    services/           Brain, mémoire, contexte, agents, outils, santé, Qdrant
     main.py             Point d'entrée uvicorn
-  migrations/           SQL + lanceur `python -m migrations.run`
   scripts/              Faux serveur Ollama pour les tests d'intégration
   tests/                Tests unitaires et d'intégration
 .github/workflows/ci.yml  Intégration continue
@@ -130,5 +150,6 @@ services/api/
 
 - L'extraction mémoire tourne après l'envoi de la réponse : un souvenir est utilisable au message suivant.
 - `search_agent` ne cherche que dans la documentation locale, pas sur le web.
-- Aucune authentification : l'API est prévue pour un usage local.
-- La voix, la vision et le contrôle du PC décrits dans le cahier des charges ne sont pas encore implémentés.
+- L'authentification locale (`ATHENA_API_TOKEN`) est optionnelle et mono-utilisateur ; aucun système multi-comptes n'est branché sur `athena_users` pour l'instant.
+- Les actions `SENSITIVE` restent toujours désactivées et `WRITE` est désactivé par défaut (`allow_write=False`).
+- La voix, la vision et le contrôle complet du PC décrits dans le cahier des charges ne sont pas encore implémentés.

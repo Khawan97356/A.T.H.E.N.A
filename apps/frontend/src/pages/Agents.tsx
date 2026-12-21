@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
+import { getAgents, runAgent, type AgentInfo } from "../services/api";
 import {
   createSavedPlan,
   getSavedPlans,
@@ -11,6 +12,12 @@ import {
 } from "../services/plans";
 
 export default function Agents() {
+  const [agents, setAgents] = useState<AgentInfo[]>([]);
+  const [selectedAgent, setSelectedAgent] = useState("search_agent");
+  const [agentInput, setAgentInput] = useState("");
+  const [agentResult, setAgentResult] = useState<Record<string, unknown> | null>(null);
+  const [runningAgent, setRunningAgent] = useState(false);
+
   const [goal, setGoal] = useState("");
   const [plans, setPlans] = useState<SavedPlan[]>([]);
   const [selectedPlan, setSelectedPlan] = useState<SavedPlan | null>(null);
@@ -19,6 +26,25 @@ export default function Agents() {
   const [loadingPlans, setLoadingPlans] = useState(true);
   const [busyStep, setBusyStep] = useState<number | null>(null);
   const [error, setError] = useState("");
+
+  async function loadAgents() {
+    try {
+      const data = await getAgents();
+      setAgents(data.agents);
+      if (
+        data.agents.length > 0 &&
+        !data.agents.some((agent) => agent.name === selectedAgent)
+      ) {
+        setSelectedAgent(data.agents[0].name);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Impossible de charger la liste des agents."
+      );
+    }
+  }
 
   async function loadPlans() {
     setLoadingPlans(true);
@@ -47,8 +73,32 @@ export default function Agents() {
   }
 
   useEffect(() => {
+    void loadAgents();
     void loadPlans();
   }, []);
+
+  async function handleRunAgent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!agentInput.trim() || !selectedAgent || runningAgent) return;
+
+    setRunningAgent(true);
+    setError("");
+    setAgentResult(null);
+
+    try {
+      const response = await runAgent(selectedAgent, agentInput.trim());
+      setAgentResult(response.result);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `Impossible d'exécuter ${selectedAgent}.`
+      );
+    } finally {
+      setRunningAgent(false);
+    }
+  }
 
   async function handleGeneratePlan(
     event: FormEvent<HTMLFormElement>
@@ -172,33 +222,94 @@ export default function Agents() {
 
       {/* Agents */}
       <section className="grid gap-4 md:grid-cols-3">
-        {[
-          {
-            name: "Memory Agent",
-            description: "Mémoire PostgreSQL et Qdrant",
-          },
-          {
-            name: "Planner Agent",
-            description: "Planification intelligente avec Qwen",
-          },
-          {
-            name: "Search Agent",
-            description: "Recherche en préparation",
-          },
-        ].map((agent) => (
+        {(agents.length > 0
+          ? agents
+          : [
+              {
+                name: "memory_agent",
+                description: "Mémoire PostgreSQL et Qdrant",
+                status: "ready",
+              },
+              {
+                name: "planner_agent",
+                description: "Planification intelligente avec Qwen",
+                status: "ready",
+              },
+              {
+                name: "search_agent",
+                description: "Recherche dans la documentation locale",
+                status: "ready",
+              },
+            ]
+        ).map((agent) => (
           <div
             key={agent.name}
             className="rounded-xl border border-zinc-800 bg-zinc-900 p-5"
           >
-            <h2 className="font-semibold text-cyan-400">
-              {agent.name}
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-mono font-semibold text-cyan-400">
+                {agent.name}
+              </h2>
+              <span className="rounded-full border border-zinc-700 px-2 py-0.5 text-xs text-zinc-300">
+                {agent.status}
+              </span>
+            </div>
 
             <p className="mt-2 text-sm text-zinc-400">
               {agent.description}
             </p>
           </div>
         ))}
+      </section>
+
+      {/* Exécution directe d'un agent */}
+      <section className="rounded-2xl border border-zinc-800 bg-zinc-900 p-6">
+        <h2 className="mb-4 text-xl font-semibold">
+          Exécuter un agent
+        </h2>
+
+        <form onSubmit={handleRunAgent} className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-[220px_1fr]">
+            <select
+              aria-label="Agent à exécuter"
+              value={selectedAgent}
+              onChange={(event) => setSelectedAgent(event.target.value)}
+              className="rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-3 text-sm outline-none focus:border-cyan-500"
+            >
+              {(agents.length > 0
+                ? agents.map((agent) => agent.name)
+                : ["memory_agent", "planner_agent", "search_agent"]
+              ).map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="text"
+              value={agentInput}
+              onChange={(event) => setAgentInput(event.target.value)}
+              placeholder="Entrée pour l'agent (ex. qdrant, nom, objectif...)"
+              maxLength={500}
+              className="rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm outline-none focus:border-cyan-500"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={runningAgent || !agentInput.trim()}
+            className="rounded-lg bg-cyan-500 px-5 py-2.5 text-sm font-semibold text-black hover:bg-cyan-400 disabled:opacity-50"
+          >
+            {runningAgent ? "Exécution..." : "Exécuter"}
+          </button>
+        </form>
+
+        {agentResult && (
+          <pre className="mt-4 max-h-80 overflow-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 text-xs text-zinc-200">
+            {JSON.stringify(agentResult, null, 2)}
+          </pre>
+        )}
       </section>
 
       {/* Création */}

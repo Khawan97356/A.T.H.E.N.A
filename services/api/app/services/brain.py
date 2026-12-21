@@ -1,5 +1,6 @@
 """Cerveau ATHENA : RAG hybride, historique et outils locaux."""
 
+from collections.abc import Iterator
 import json
 import logging
 import os
@@ -254,19 +255,8 @@ def _handle_chat_tool_call(
         }
 
 
-def ask_athena(message: str) -> str:
-    """
-    Génère une réponse avec :
-
-    - PostgreSQL
-    - Qdrant
-    - Historique conversationnel
-    - Qwen3
-    - ToolManager
-    """
-
-    # 1. Récupérer les souvenirs sémantiques
-
+def _prepare_chat_messages(message: str) -> list[dict]:
+    """Construit le contexte complet (RAG hybride, historique, message)."""
     semantic_context = ""
 
     try:
@@ -281,11 +271,7 @@ def ask_athena(message: str) -> str:
             exc_info=True,
         )
 
-    # 2. Récupérer les mémoires structurées
-
     structured_context = build_user_context()
-
-    # 3. Construire le prompt
 
     system = (
         f"{SYSTEM_PROMPT}\n\n"
@@ -302,19 +288,56 @@ def ask_athena(message: str) -> str:
         }
     ]
 
-    # 4. Ajouter l'historique
-
     messages.extend(_history())
-
-    # 5. Ajouter le nouveau message
 
     messages.append({
         "role": "user",
         "content": message,
     })
 
-    # 6. Premier appel à Qwen avec tous les outils autorisés
-    #    (READ exécutés directement, WRITE/SENSITIVE mis en attente de validation).
+    return messages
+
+
+def _persist_exchange(message: str, answer: str) -> None:
+    """Enregistre l'échange dans PostgreSQL et (en option) Qdrant."""
+    save_conversation(
+        message=message,
+        response=answer,
+    )
+
+    try:
+        store_memory(
+            f"Utilisateur : {message}\n"
+            f"ATHENA : {answer}"
+        )
+
+    except Exception:
+        logger.warning(
+            "Enregistrement Qdrant indisponible",
+            exc_info=True,
+        )
+
+
+def _extract_chunk_content(chunk) -> str:
+    """Lit le delta texte d'un morceau renvoyé par Ollama en streaming."""
+    if isinstance(chunk, dict):
+        message = chunk.get("message") or {}
+        return message.get("content") or ""
+    message = getattr(chunk, "message", None)
+    return getattr(message, "content", "") or ""
+
+
+def ask_athena(message: str) -> str:
+    """
+    Génère une réponse avec :
+
+    - PostgreSQL
+    - Qdrant
+    - Historique conversationnel
+    - Qwen3
+    - ToolManager
+    """
+    messages = _prepare_chat_messages(message)
 
     available_tools = tool_manager.get_ollama_schemas()
 
@@ -328,8 +351,6 @@ def ask_athena(message: str) -> str:
     )
 
     tool_calls = (response.message.tool_calls or [])[:MAX_TOOL_CALLS]
-
-    # 7. Exécuter les outils demandés
 
     if tool_calls:
 
@@ -356,8 +377,6 @@ def ask_athena(message: str) -> str:
                 ),
             })
 
-        # 8. Demander à Qwen d'interpréter les résultats
-
         final_response = chat(
             model=CHAT_MODEL,
             messages=messages,
@@ -371,25 +390,71 @@ def ask_athena(message: str) -> str:
     else:
         answer = response.message.content or ""
 
-    # 9. Enregistrer la conversation dans PostgreSQL
-
-    save_conversation(
-        message=message,
-        response=answer,
-    )
-
-    # 10. Enregistrer dans Qdrant
-
-    try:
-        store_memory(
-            f"Utilisateur : {message}\n"
-            f"ATHENA : {answer}"
-        )
-
-    except Exception:
-        logger.warning(
-            "Enregistrement Qdrant indisponible",
-            exc_info=True,
-        )
+    _persist_exchange(message, answer)
 
     return answer
+
+
+def ask_athena_stream(message: str) -> Iterator[dict]:
+    """Variante en streaming d'ask_athena() émettant des événements structurés.
+
+    Événements :
+    - {"type": "tool", "tool": <nom>, "result": <dict>}
+    - {"type": "delta", "content": <texte>}
+    - {"type": "done", "response": <texte complet>}
+    """
+    messages = _prepare_chat_messages(message)
+    available_tools = tool_manager.get_ollama_schemas()
+
+    response = chat(
+        model=CHAT_MODEL,
+        messages=messages,
+        tools=available_tools,
+        options={
+            "temperature": 0.7,
+        },
+    )
+
+    tool_calls = (response.message.tool_calls or [])[:MAX_TOOL_CALLS]
+
+    if tool_calls:
+        messages.append(_dump_assistant_message(response.message))
+
+        for tool_call in tool_calls:
+            function = tool_call.function
+            tool_name = function.name
+            arguments = _parse_tool_arguments(
+                getattr(function, "arguments", None)
+            )
+            tool_result = _handle_chat_tool_call(tool_name, arguments, message)
+            yield {
+                "type": "tool",
+                "tool": tool_name,
+                "result": tool_result,
+            }
+            messages.append({
+                "role": "tool",
+                "tool_name": tool_name,
+                "content": json.dumps(tool_result, ensure_ascii=False),
+            })
+
+        parts: list[str] = []
+        stream = chat(
+            model=CHAT_MODEL,
+            messages=messages,
+            options={"temperature": 0.7},
+            stream=True,
+        )
+        for chunk in stream:
+            delta = _extract_chunk_content(chunk)
+            if delta:
+                parts.append(delta)
+                yield {"type": "delta", "content": delta}
+        answer = "".join(parts)
+    else:
+        answer = response.message.content or ""
+        if answer:
+            yield {"type": "delta", "content": answer}
+
+    _persist_exchange(message, answer)
+    yield {"type": "done", "response": answer}

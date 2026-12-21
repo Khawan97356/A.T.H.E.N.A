@@ -30,10 +30,12 @@
 | --- | --- |
 | `main.py` | Point d'entrée uvicorn : réexporte `app` depuis `services/main.py` |
 | `database/connection.py` | Moteur SQLAlchemy créé depuis `DATABASE_URL` |
-| `services/main.py` | Routes FastAPI, modèles Pydantic, CORS, `AgentManager` |
-| `services/brain.py` | `ask_athena()` (dialogue) et `remember()` (extraction) |
+| `security/identity.py` | Dataclass `AuthenticatedUser` et garde `require_authenticated_user()` |
+| `security/auth.py` | Authentification Bearer optionnelle via `ATHENA_API_TOKEN` (`secrets.compare_digest`), appliquée à toutes les routes sauf `/` et `/health` |
+| `services/main.py` | Routes FastAPI (`/chat`, `/chat/stream`, `/memories`, `/conversations`, `/agents`, `/plans`, `/tools`, `/actions`, `/health`), modèles Pydantic, CORS |
+| `services/brain.py` | `ask_athena()`, `ask_athena_stream()` (SSE) et `remember()` (extraction) |
 | `services/context.py` | `build_user_context()` : souvenirs structurés injectés dans le prompt |
-| `services/memory.py` | Toutes les requêtes SQL sur `conversations` et `memories` |
+| `services/memory.py` | Requêtes SQL sur `conversations` et `memories`, consolidation des listes `technologies` / `interests` |
 | `services/extraction/memory_extractor.py` | Appel Ollama avec schéma JSON strict, validation Pydantic, liste blanche `MEMORY_KEYS` |
 | `services/vector_store.py` | Embeddings `nomic-embed-text`, écriture et recherche Qdrant |
 | `services/health.py` | `check_database()`, `check_ollama()`, `check_qdrant()` |
@@ -42,10 +44,14 @@
 | `services/agents/*_agent.py` | `memory_agent` (mémoire filtrée), `planner_agent` (plan via Qwen), `search_agent` (recherche dans `docs/*.md` et `README.md`) |
 | `services/tools/base.py` | Contrat `BaseTool`, `PermissionLevel` (`read`, `write`, `sensitive`), `describe()`, `to_ollama_schema()` |
 | `services/tools/permissions.py` | `PermissionManager` : autorise `read`, exige `approved=True` pour `write`/`sensitive` |
-| `services/tools/manager.py` | `ToolManager` : enregistrement, métadonnées, schémas Ollama filtrés par permission, exécution journalisée |
-| `services/tools/registry.py` | Registre global des outils autorisés |
-| `services/tools/*.py` | Outils en lecture : `system_info`, `current_datetime`, `search_memories`, `search_docs` |
+| `services/tools/manager.py` | `ToolManager` : enregistrement, métadonnées, schémas Ollama, audit (`audit_logger`), blocage `SENSITIVE` et `WRITE` (sauf `allow_write=True`) |
+| `services/tools/registry.py` | Registre global des outils autorisés (`audit_logger=log_action`, `allow_write=False` par défaut) |
+| `services/tools/approval_service.py` | Service d'approbation atomique lié à `tool_approvals` (couche préparatoire avec vérification d'acteur) |
+| `services/tools/security.py` | Listes blanches des dossiers, extensions et applications autorisés |
+| `services/tools/*.py` | Outils `read` (`system_info`, `current_datetime`, `search_memories`, `search_docs`, `search_files`, `read_document`), `write` (`create_folder`, `create_file`, `organize_files`) et `sensitive` (`open_app`) |
 | `repositories/plans.py` | Persistance PostgreSQL des plans et calcul automatique du statut (`active` / `completed`) |
+| `repositories/actions.py` | Adaptateur unifié déléguant les demandes à `approvals.py` (`tool_approvals`) + journal `action_logs` |
+| `repositories/approvals.py` | Repository canonique atomique de `tool_approvals` (expiration, identité, résultat/erreur) |
 
 ## Déroulement d'un message (`POST /chat`)
 
@@ -73,16 +79,16 @@ Conséquence : un fait appris n'est disponible qu'au message suivant.
 | --- | --- |
 | `src/app/router.tsx` | Routes : `/`, `/chat`, `/history`, `/memory`, `/agents`, `/tools`, `/settings` |
 | `src/layouts/MainLayout.tsx` | Barre latérale et zone de contenu |
-| `src/services/api.ts` | Appels `fetch` vers l'API (`VITE_API_URL`) |
+| `src/services/api.ts` | Client HTTP centralisé (`apiFetch`, jeton Bearer), streaming SSE `/chat/stream`, agents, santé, mémoire |
 | `src/services/plans.ts` | Appels `/plans` (plans persistés) |
-| `src/services/tools.ts` | Appels `/tools` et `/tools/{name}/execute` |
+| `src/services/tools.ts` | Appels `/tools`, `/tools/config`, `/tools/{name}/execute`, `/actions/*` |
 | `src/pages/Dashboard.tsx` | Affiche l'état réel des services via `/health` |
-| `src/pages/Chat.tsx` | Envoi d'un message et affichage de la réponse |
-| `src/pages/History.tsx` | Historique des échanges lus via `/conversations` |
+| `src/pages/Chat.tsx` | Envoi d'un message en streaming SSE et affichage des outils sollicités |
+| `src/pages/History.tsx` | Historique des échanges (`/conversations`) et journal d'actions filtrable (`/actions/logs`) |
 | `src/pages/Memory.tsx` | Liste, recherche, ajout, modification, suppression des souvenirs |
-| `src/pages/Agents.tsx` | Liste des agents et gestion des plans persistés |
-| `src/pages/Tools.tsx` | Liste des outils enregistrés, niveau de permission et exécution |
-| `src/pages/Settings.tsx` | Adresse de l'API et test de connexion |
+| `src/pages/Agents.tsx` | Liste réelle des agents (`/agents`), exécution directe (`/agents/{name}/run`) et gestion des plans persistés |
+| `src/pages/Tools.tsx` | Outils enregistrés, politique serveur active (`allow_write`, `sensitive_enabled`, `auth_enabled`), validation des actions en attente |
+| `src/pages/Settings.tsx` | Adresse de l'API, configuration du jeton Bearer local (`ATHENA_API_TOKEN`) et test de connexion |
 
 ## Variables d'environnement
 
@@ -90,7 +96,7 @@ Voir `.env.example` à la racine. `services/api` charge le fichier avec `python-
 
 ## Limites d'architecture actuelles
 
-- Pas d'authentification ni de rôles.
-- Pas de serveur d'agents orchestré : `memory_agent` et `planner_agent` sont appelés à la demande.
+- Authentification optionnelle par jeton partagé (`ATHENA_API_TOKEN`) : pas encore de comptes utilisateurs complets ni de rôles branchés sur `athena_users`.
+- Les actions `SENSITIVE` restent toujours désactivées et `WRITE` est désactivé par défaut (`allow_write=False`).
 - `search_agent` cherche seulement dans la documentation locale (pas de recherche web).
 - Les tests d'intégration écrivent dans la vraie base ; la CI les lance avec PostgreSQL, Qdrant et un faux serveur Ollama (`services/api/scripts/fake_ollama.py`).

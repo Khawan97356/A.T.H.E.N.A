@@ -1,4 +1,5 @@
-BEGIN;
+-- 005_approval_identity.sql
+-- Ne pas mettre BEGIN / COMMIT ici : le lanceur gère la transaction.
 
 CREATE TABLE IF NOT EXISTS athena_users (
     id UUID PRIMARY KEY,
@@ -14,5 +15,3 @@ ADD COLUMN IF NOT EXISTS decided_by UUID;
 
 CREATE INDEX IF NOT EXISTS idx_tool_approvals_requested_by
 ON tool_approvals(requested_by);
-
-COMMIT;

@@ -1,9 +1,13 @@
+import json
 import logging
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.security.auth import is_auth_enabled, require_api_auth
+from app.security.identity import AuthenticatedUser
 from app.services.tools.registry import tool_manager
 from app.services.tools.security import (
     ALLOWED_DOCUMENT_EXTENSIONS,
@@ -22,7 +26,7 @@ from app.repositories.actions import (
 )
 
 from app.services.agents.agent_manager import AgentManager
-from app.services.brain import ask_athena, remember
+from app.services.brain import ask_athena, ask_athena_stream, remember
 from app.services.health import check_database, check_ollama, check_qdrant
 from app.services.memory import (
     delete_memory,
@@ -106,7 +110,10 @@ class ActionRejectRequest(BaseModel):
     reason: str = Field(default="", max_length=500)
 
 
-@app.post("/plan")
+AUTH_DEPENDENCIES = [Depends(require_api_auth)]
+
+
+@app.post("/plan", dependencies=AUTH_DEPENDENCIES)
 def create_plan(
     request: PlanRequest
 ):
@@ -124,7 +131,7 @@ def root():
     }
 
 
-@app.post("/chat")
+@app.post("/chat", dependencies=AUTH_DEPENDENCIES)
 def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks):
     response = ask_athena(request.message)
 
@@ -137,7 +144,31 @@ def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks):
     }
 
 
-@app.get("/memories/search")
+@app.post("/chat/stream", dependencies=AUTH_DEPENDENCIES)
+def chat_stream_endpoint(
+    request: ChatRequest,
+    background_tasks: BackgroundTasks,
+):
+    """Envoie la réponse d'ATHENA en Server-Sent Events (SSE)."""
+
+    def event_stream():
+        for event in ask_athena_stream(request.message):
+            payload = json.dumps(event, ensure_ascii=False)
+            yield f"data: {payload}\n\n"
+
+    background_tasks.add_task(remember, request.message)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.get("/memories/search", dependencies=AUTH_DEPENDENCIES)
 def search_memories_endpoint(
     q: str = Query(min_length=1, max_length=100),
     limit: int = Query(10, ge=1, le=50),
@@ -152,7 +183,7 @@ def search_memories_endpoint(
     }
 
 
-@app.get("/memories")
+@app.get("/memories", dependencies=AUTH_DEPENDENCIES)
 def memories(limit: int = Query(30, ge=1, le=200)):
     memories_list = get_memories(limit=limit)
 
@@ -164,7 +195,7 @@ def memories(limit: int = Query(30, ge=1, le=200)):
     }
 
 
-@app.post("/memories")
+@app.post("/memories", dependencies=AUTH_DEPENDENCIES)
 def create_memory_endpoint(payload: MemoryCreateRequest):
     save_memory(payload.key, payload.value)
 
@@ -173,7 +204,7 @@ def create_memory_endpoint(payload: MemoryCreateRequest):
     }
 
 
-@app.put("/memories/{key}")
+@app.put("/memories/{key}", dependencies=AUTH_DEPENDENCIES)
 def update_memory_endpoint(
     key: str,
     payload: MemoryUpdateRequest,
@@ -188,7 +219,7 @@ def update_memory_endpoint(
     }
 
 
-@app.delete("/memories/{key}")
+@app.delete("/memories/{key}", dependencies=AUTH_DEPENDENCIES)
 def delete_memory_endpoint(
     key: str):
     deleted = delete_memory(key)
@@ -198,7 +229,7 @@ def delete_memory_endpoint(
     }
 
 
-@app.get("/conversations")
+@app.get("/conversations", dependencies=AUTH_DEPENDENCIES)
 def conversations_endpoint(limit: int = Query(20, ge=1, le=100)):
     rows = get_conversations(limit=limit)
 
@@ -223,14 +254,14 @@ def health():
     }
 
 
-@app.get("/agents")
+@app.get("/agents", dependencies=AUTH_DEPENDENCIES)
 def get_agents():
     return {
         "agents": agent_manager.list_agents(),
     }
 
 
-@app.post("/agents/{name}/run")
+@app.post("/agents/{name}/run", dependencies=AUTH_DEPENDENCIES)
 def run_agent(name: str, request: AgentRunRequest):
     agent = agent_manager.get(name)
 
@@ -254,7 +285,7 @@ def run_agent(name: str, request: AgentRunRequest):
         "result": result,
     }
 
-@app.post("/plans", status_code=201)
+@app.post("/plans", status_code=201, dependencies=AUTH_DEPENDENCIES)
 def create_saved_plan(request: CreatePlanRequest):
     """Génère un plan avec Qwen et l'enregistre."""
 
@@ -268,7 +299,7 @@ def create_saved_plan(request: CreatePlanRequest):
     return get_plan(plan_id)
 
 
-@app.get("/plans")
+@app.get("/plans", dependencies=AUTH_DEPENDENCIES)
 def list_saved_plans():
     """Liste les plans enregistrés."""
 
@@ -277,7 +308,7 @@ def list_saved_plans():
     }
 
 
-@app.get("/plans/{plan_id}")
+@app.get("/plans/{plan_id}", dependencies=AUTH_DEPENDENCIES)
 def get_saved_plan(plan_id: int):
     """Récupère un plan et ses étapes."""
 
@@ -292,7 +323,7 @@ def get_saved_plan(plan_id: int):
     return plan
 
 
-@app.patch("/plans/{plan_id}/steps/{step_id}")
+@app.patch("/plans/{plan_id}/steps/{step_id}", dependencies=AUTH_DEPENDENCIES)
 def update_saved_step(
     plan_id: int,
     step_id: int,
@@ -315,7 +346,7 @@ def update_saved_step(
     return get_plan(plan_id)
 
 
-@app.delete("/plans/{plan_id}")
+@app.delete("/plans/{plan_id}", dependencies=AUTH_DEPENDENCIES)
 def delete_saved_plan(plan_id: int):
     """Supprime un plan."""
 
@@ -331,7 +362,7 @@ def delete_saved_plan(plan_id: int):
         "success": True
     }
 
-@app.get("/tools")
+@app.get("/tools", dependencies=AUTH_DEPENDENCIES)
 def list_available_tools():
     """Liste les outils enregistrés et leurs métadonnées."""
 
@@ -341,7 +372,7 @@ def list_available_tools():
     }
 
 
-@app.get("/tools/system")
+@app.get("/tools/system", dependencies=AUTH_DEPENDENCIES)
 def get_system_information():
     """Retourne les informations système."""
 
@@ -355,7 +386,7 @@ def get_system_information():
         ) from error
 
 
-@app.post("/tools/{name}/execute")
+@app.post("/tools/{name}/execute", dependencies=AUTH_DEPENDENCIES)
 def execute_tool_endpoint(name: str, request: ToolExecuteRequest):
     """Exécute un outil enregistré selon son niveau de permission."""
 
@@ -404,7 +435,7 @@ def execute_tool_endpoint(name: str, request: ToolExecuteRequest):
     }
 
 
-@app.get("/tools/config")
+@app.get("/tools/config", dependencies=AUTH_DEPENDENCIES)
 def get_tools_config():
     """Retourne les dossiers et applications autorisés (métadonnées uniquement)."""
 
@@ -412,10 +443,13 @@ def get_tools_config():
         "allowed_dirs": [str(path) for path in get_allowed_dirs()],
         "allowed_apps": sorted(get_allowed_apps().keys()),
         "allowed_extensions": sorted(ALLOWED_DOCUMENT_EXTENSIONS),
+        "allow_write": tool_manager.allow_write,
+        "sensitive_enabled": False,
+        "auth_enabled": is_auth_enabled(),
     }
 
 
-@app.get("/actions/pending")
+@app.get("/actions/pending", dependencies=AUTH_DEPENDENCIES)
 def list_actions_pending(
     status: str | None = Query(default=None),
     limit: int = Query(50, ge=1, le=200),
@@ -426,8 +460,10 @@ def list_actions_pending(
         "pending",
         "approved",
         "rejected",
+        "executing",
         "executed",
         "failed",
+        "expired",
     ):
         raise HTTPException(
             status_code=422,
@@ -440,7 +476,10 @@ def list_actions_pending(
 
 
 @app.post("/actions/request", status_code=201)
-def request_action_endpoint(request: ActionRequest):
+def request_action_endpoint(
+    request: ActionRequest,
+    user: AuthenticatedUser | None = Depends(require_api_auth),
+):
     """Enregistre une demande d'action en attente de validation utilisateur."""
 
     tool = tool_manager.get(request.tool_name)
@@ -456,6 +495,7 @@ def request_action_endpoint(request: ActionRequest):
         arguments=request.arguments,
         reason=request.reason,
         source="api",
+        requested_by=user.id if user else None,
     )
     log_action(
         tool_name=request.tool_name,
@@ -470,10 +510,16 @@ def request_action_endpoint(request: ActionRequest):
 
 
 @app.post("/actions/{action_id}/approve")
-def approve_action_endpoint(action_id: int):
+def approve_action_endpoint(
+    action_id: int,
+    user: AuthenticatedUser | None = Depends(require_api_auth),
+):
     """Valide une action en attente, l'exécute et journalise le résultat."""
 
-    claimed = claim_pending_action(action_id)
+    claimed = claim_pending_action(
+        action_id,
+        decided_by=user.id if user else None,
+    )
     if claimed is None:
         existing = get_pending_action(action_id)
         if existing is None:
@@ -534,11 +580,16 @@ def approve_action_endpoint(action_id: int):
 def reject_action_endpoint(
     action_id: int,
     request: ActionRejectRequest | None = None,
+    user: AuthenticatedUser | None = Depends(require_api_auth),
 ):
     """Refuse une action en attente et enregistre le refus dans l'audit."""
 
     reason = request.reason if request is not None else ""
-    rejected = reject_pending_action(action_id, reason=reason)
+    rejected = reject_pending_action(
+        action_id,
+        reason=reason,
+        decided_by=user.id if user else None,
+    )
     if rejected is None:
         existing = get_pending_action(action_id)
         if existing is None:
@@ -561,7 +612,7 @@ def reject_action_endpoint(
     return {"action": rejected}
 
 
-@app.get("/actions/logs")
+@app.get("/actions/logs", dependencies=AUTH_DEPENDENCIES)
 def get_action_logs_endpoint(
     limit: int = Query(50, ge=1, le=200),
     tool_name: str | None = Query(default=None),

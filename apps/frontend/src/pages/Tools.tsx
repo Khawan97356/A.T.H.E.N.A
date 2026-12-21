@@ -239,7 +239,7 @@ export default function Tools() {
       )}
 
       {config && (
-        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 text-xs text-zinc-300">
+        <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 text-xs text-zinc-300">
           <div className="grid gap-3 md:grid-cols-2">
             <div>
               <p className="font-semibold text-zinc-200">Dossiers autorisés</p>
@@ -255,6 +255,30 @@ export default function Tools() {
                 {config.allowed_apps.join(", ") || "Aucune"}
               </p>
             </div>
+          </div>
+          <div className="flex flex-wrap gap-2 border-t border-zinc-800 pt-3">
+            <span
+              className={`rounded-full border px-2.5 py-0.5 ${
+                config.allow_write
+                  ? "border-emerald-800 bg-emerald-950 text-emerald-300"
+                  : "border-amber-800 bg-amber-950 text-amber-300"
+              }`}
+            >
+              Écriture : {config.allow_write ? "activée" : "désactivée côté serveur"}
+            </span>
+            <span className="rounded-full border border-red-800 bg-red-950 px-2.5 py-0.5 text-red-300">
+              Actions sensibles :{" "}
+              {config.sensitive_enabled ? "activées" : "désactivées"}
+            </span>
+            <span
+              className={`rounded-full border px-2.5 py-0.5 ${
+                config.auth_enabled
+                  ? "border-cyan-800 bg-cyan-950 text-cyan-300"
+                  : "border-zinc-700 bg-zinc-900 text-zinc-400"
+              }`}
+            >
+              Auth Bearer : {config.auth_enabled ? "active" : "désactivée (local)"}
+            </span>
           </div>
         </section>
       )}

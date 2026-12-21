@@ -1,4 +1,4 @@
-import { API_URL } from "./api";
+import { apiFetch, readErrorDetail } from "./api";
 
 export type ToolPermission = "read" | "write" | "sensitive";
 
@@ -27,6 +27,9 @@ export type ToolsConfig = {
   allowed_dirs: string[];
   allowed_apps: string[];
   allowed_extensions: string[];
+  allow_write?: boolean;
+  sensitive_enabled?: boolean;
+  auth_enabled?: boolean;
 };
 
 export type ToolExecuteResponse = {
@@ -38,8 +41,17 @@ export type ActionStatus =
   | "pending"
   | "approved"
   | "rejected"
+  | "executing"
   | "executed"
-  | "failed";
+  | "failed"
+  | "expired";
+
+export type ActionLogStatus =
+  | "executed"
+  | "denied"
+  | "failed"
+  | "pending"
+  | "rejected";
 
 export type PendingAction = {
   id: number;
@@ -62,7 +74,7 @@ export type ActionLogEntry = {
   permission: ToolPermission;
   arguments: Record<string, unknown>;
   approved: boolean;
-  status: "executed" | "denied" | "failed" | "pending" | "rejected";
+  status: ActionLogStatus;
   source: string;
   pending_action_id: number | null;
   result: Record<string, unknown> | null;
@@ -70,31 +82,18 @@ export type ActionLogEntry = {
   created_at: string | null;
 };
 
-async function readErrorDetail(response: Response): Promise<string> {
-  let detail = `Erreur ${response.status}`;
-  try {
-    const body = (await response.json()) as { detail?: string };
-    if (typeof body.detail === "string" && body.detail) {
-      detail = body.detail;
-    }
-  } catch {
-    // Garde le message HTTP par défaut.
-  }
-  return detail;
-}
-
 export async function getTools(): Promise<ToolsResponse> {
-  const response = await fetch(`${API_URL}/tools`);
+  const response = await apiFetch("/tools");
 
   if (!response.ok) {
-    throw new Error(`Erreur ${response.status} lors du chargement des outils.`);
+    throw new Error(await readErrorDetail(response));
   }
 
   return response.json() as Promise<ToolsResponse>;
 }
 
 export async function getToolsConfig(): Promise<ToolsConfig> {
-  const response = await fetch(`${API_URL}/tools/config`);
+  const response = await apiFetch("/tools/config");
 
   if (!response.ok) {
     throw new Error(await readErrorDetail(response));
@@ -108,8 +107,8 @@ export async function executeTool(
   args: Record<string, unknown> = {},
   approved = false
 ): Promise<ToolExecuteResponse> {
-  const response = await fetch(
-    `${API_URL}/tools/${encodeURIComponent(name)}/execute`,
+  const response = await apiFetch(
+    `/tools/${encodeURIComponent(name)}/execute`,
     {
       method: "POST",
       headers: {
@@ -130,7 +129,7 @@ export async function getPendingActions(
   status?: ActionStatus
 ): Promise<{ actions: PendingAction[] }> {
   const query = status ? `?status=${encodeURIComponent(status)}` : "";
-  const response = await fetch(`${API_URL}/actions/pending${query}`);
+  const response = await apiFetch(`/actions/pending${query}`);
 
   if (!response.ok) {
     throw new Error(await readErrorDetail(response));
@@ -144,7 +143,7 @@ export async function requestAction(
   args: Record<string, unknown> = {},
   reason = ""
 ): Promise<PendingAction> {
-  const response = await fetch(`${API_URL}/actions/request`, {
+  const response = await apiFetch("/actions/request", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -166,7 +165,7 @@ export async function requestAction(
 export async function approveAction(
   actionId: number
 ): Promise<{ action: PendingAction; result: Record<string, unknown> }> {
-  const response = await fetch(`${API_URL}/actions/${actionId}/approve`, {
+  const response = await apiFetch(`/actions/${actionId}/approve`, {
     method: "POST",
   });
 
@@ -184,7 +183,7 @@ export async function rejectAction(
   actionId: number,
   reason = ""
 ): Promise<{ action: PendingAction }> {
-  const response = await fetch(`${API_URL}/actions/${actionId}/reject`, {
+  const response = await apiFetch(`/actions/${actionId}/reject`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -200,9 +199,14 @@ export async function rejectAction(
 }
 
 export async function getActionLogs(
-  limit = 50
+  limit = 50,
+  status?: ActionLogStatus
 ): Promise<{ logs: ActionLogEntry[] }> {
-  const response = await fetch(`${API_URL}/actions/logs?limit=${limit}`);
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (status) {
+    params.set("status", status);
+  }
+  const response = await apiFetch(`/actions/logs?${params.toString()}`);
 
   if (!response.ok) {
     throw new Error(await readErrorDetail(response));

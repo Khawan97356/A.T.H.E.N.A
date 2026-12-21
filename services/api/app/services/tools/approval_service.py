@@ -85,6 +85,8 @@ class ApprovalService:
         approval = create_approval(
             tool_name=tool_name,
             arguments=arguments,
+            permission=tool.permission.value,
+            source="approval_service",
         )
 
         logger.info(
@@ -237,6 +239,7 @@ class ApprovalService:
 
         success = False
         result = None
+        error_message = None
 
         try:
             # Les arguments sont ceux enregistrés
@@ -250,10 +253,13 @@ class ApprovalService:
             )
 
             success = result.get("success") is True
+            if not success:
+                error_message = result.get("error")
 
             return result
 
-        except Exception:
+        except Exception as error:
+            error_message = str(error)
             logger.exception(
                 "Échec de l'action approuvée %s",
                 approval_id,
@@ -266,6 +272,8 @@ class ApprovalService:
                 finish_action(
                     approval_id=approval_id,
                     success=success,
+                    result=result,
+                    error=error_message,
                 )
             except Exception:
                 logger.critical(

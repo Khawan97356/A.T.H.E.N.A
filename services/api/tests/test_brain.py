@@ -300,3 +300,55 @@ def test_brain_refuses_sensitive_and_unknown_tools(monkeypatch):
         "success": False,
         "error": "Outil non autorisé",
     }
+
+
+def test_brain_stream_with_tool_call(monkeypatch):
+    monkeypatch.setattr(brain, "build_user_context", lambda: "")
+    monkeypatch.setattr(brain, "get_semantic_context", lambda message, limit: "")
+    monkeypatch.setattr(brain, "get_recent_conversations", lambda limit: [])
+    saved = {}
+    monkeypatch.setattr(
+        brain,
+        "save_conversation",
+        lambda message, response: saved.update(
+            {"message": message, "response": response}
+        ),
+    )
+    monkeypatch.setattr(brain, "store_memory", lambda text: None)
+
+    def fake_chat(model, messages, options, tools=None, stream=False):
+        if not stream:
+            return SimpleNamespace(
+                message=SimpleNamespace(
+                    content="",
+                    tool_calls=[
+                        SimpleNamespace(
+                            function=SimpleNamespace(
+                                name="search_docs",
+                                arguments={"query": "qdrant"},
+                            )
+                        )
+                    ],
+                )
+            )
+        return iter([
+            {"message": {"content": "Qdrant "}},
+            {"message": {"content": "stocke les vecteurs."}},
+        ])
+
+    monkeypatch.setattr(brain, "chat", fake_chat)
+
+    events = list(brain.ask_athena_stream("À quoi sert Qdrant ?"))
+
+    assert events[0]["type"] == "tool"
+    assert events[0]["tool"] == "search_docs"
+    assert events[1] == {"type": "delta", "content": "Qdrant "}
+    assert events[2] == {"type": "delta", "content": "stocke les vecteurs."}
+    assert events[3] == {
+        "type": "done",
+        "response": "Qdrant stocke les vecteurs.",
+    }
+    assert saved == {
+        "message": "À quoi sert Qdrant ?",
+        "response": "Qdrant stocke les vecteurs.",
+    }

@@ -112,3 +112,38 @@ def test_delete_missing_memory(monkeypatch):
     )
 
     assert deleted is False
+
+
+def test_merge_list_memory_values():
+    merged = memory.merge_list_memory_values(
+        "React, Python",
+        "python, FastAPI, TypeScript",
+    )
+    assert merged == "React, Python, FastAPI, TypeScript"
+
+
+def test_merge_list_memory_values_respects_max_length():
+    merged = memory.merge_list_memory_values(
+        "Alpha, Beta, Gamma",
+        "Delta, Epsilon",
+        max_length=18,
+    )
+    assert len(merged) <= 18
+    assert "Epsilon" in merged
+
+
+def test_save_memories_consolidates_list_keys(monkeypatch):
+    conn = create_fake_connection(monkeypatch)
+    conn.execute.return_value.fetchall.return_value = [
+        ("technologies", "React, Python")
+    ]
+
+    count = memory.save_memories({"technologies": "python, FastAPI"})
+
+    assert count == 1
+    assert conn.execute.call_count == 2
+    upsert_params = conn.execute.call_args_list[1].args[1]
+    assert upsert_params == {
+        "key": "technologies",
+        "value": "React, Python, FastAPI",
+    }

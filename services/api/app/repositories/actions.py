@@ -1,11 +1,13 @@
-"""Repository PostgreSQL pour les actions en attente et le journal d'audit."""
+"""Adaptateur unifié des actions en attente (délègue à tool_approvals) et journal d'audit."""
 
 import json
 import logging
+from uuid import UUID
 
 from sqlalchemy import text
 
 from app.database.connection import engine
+from app.repositories import approvals
 
 logger = logging.getLogger(__name__)
 
@@ -18,10 +20,10 @@ def _to_json(value: dict | list | None) -> str | None:
 
 def _serialize_row(row: dict) -> dict:
     item = dict(row)
-    for field in ("created_at", "decided_at", "executed_at"):
-        if field in item and item[field] is not None:
-            if hasattr(item[field], "isoformat"):
-                item[field] = item[field].isoformat()
+    for field in ("created_at", "expires_at", "decided_at", "executed_at"):
+        value = item.get(field)
+        if value is not None and hasattr(value, "isoformat"):
+            item[field] = value.isoformat()
     return item
 
 
@@ -31,212 +33,54 @@ def create_pending_action(
     arguments: dict | None = None,
     reason: str = "",
     source: str = "chat",
+    requested_by: UUID | str | None = None,
 ) -> dict:
-    """Crée une demande d'action en attente de validation utilisateur."""
-
-    payload = arguments if isinstance(arguments, dict) else {}
-
-    with engine.begin() as conn:
-        row = conn.execute(
-            text("""
-                INSERT INTO pending_actions (
-                    tool_name,
-                    permission,
-                    arguments,
-                    reason,
-                    source,
-                    status
-                )
-                VALUES (
-                    :tool_name,
-                    :permission,
-                    CAST(:arguments AS jsonb),
-                    :reason,
-                    :source,
-                    'pending'
-                )
-                RETURNING
-                    id,
-                    tool_name,
-                    permission,
-                    arguments,
-                    reason,
-                    source,
-                    status,
-                    result,
-                    error,
-                    created_at,
-                    decided_at,
-                    executed_at
-            """),
-            {
-                "tool_name": tool_name,
-                "permission": permission,
-                "arguments": _to_json(payload),
-                "reason": reason,
-                "source": source,
-            },
-        ).mappings().one()
-
-    return _serialize_row(row)
+    """Crée une demande d'action dans la table unifiée tool_approvals."""
+    return approvals.create_approval(
+        tool_name=tool_name,
+        arguments=arguments,
+        permission=permission,
+        reason=reason,
+        source=source,
+        requested_by=requested_by,
+    )
 
 
 def list_pending_actions(
     status: str | None = None,
     limit: int = 50,
 ) -> list[dict]:
-    """Liste les actions en attente (ou filtrées par statut)."""
-
-    bounded_limit = max(1, min(int(limit), 200))
-
-    if status:
-        query = text("""
-            SELECT
-                id,
-                tool_name,
-                permission,
-                arguments,
-                reason,
-                source,
-                status,
-                result,
-                error,
-                created_at,
-                decided_at,
-                executed_at
-            FROM pending_actions
-            WHERE status = :status
-            ORDER BY created_at DESC, id DESC
-            LIMIT :limit
-        """)
-        params = {"status": status, "limit": bounded_limit}
-    else:
-        query = text("""
-            SELECT
-                id,
-                tool_name,
-                permission,
-                arguments,
-                reason,
-                source,
-                status,
-                result,
-                error,
-                created_at,
-                decided_at,
-                executed_at
-            FROM pending_actions
-            ORDER BY created_at DESC, id DESC
-            LIMIT :limit
-        """)
-        params = {"limit": bounded_limit}
-
-    with engine.connect() as conn:
-        rows = conn.execute(query, params).mappings().all()
-
-    return [_serialize_row(row) for row in rows]
+    """Liste les demandes depuis la table unifiée tool_approvals."""
+    return approvals.list_approvals(status=status, limit=limit)
 
 
 def get_pending_action(action_id: int) -> dict | None:
-    """Récupère une action en attente par son identifiant."""
-
-    with engine.connect() as conn:
-        row = conn.execute(
-            text("""
-                SELECT
-                    id,
-                    tool_name,
-                    permission,
-                    arguments,
-                    reason,
-                    source,
-                    status,
-                    result,
-                    error,
-                    created_at,
-                    decided_at,
-                    executed_at
-                FROM pending_actions
-                WHERE id = :action_id
-            """),
-            {"action_id": action_id},
-        ).mappings().first()
-
-    if row is None:
-        return None
-
-    return _serialize_row(row)
+    """Récupère une demande depuis la table unifiée tool_approvals."""
+    return approvals.get_approval(action_id)
 
 
-def claim_pending_action(action_id: int) -> dict | None:
-    """Passe atomiquement une action pending -> approved."""
-
-    with engine.begin() as conn:
-        row = conn.execute(
-            text("""
-                UPDATE pending_actions
-                SET
-                    status = 'approved',
-                    decided_at = NOW()
-                WHERE id = :action_id
-                  AND status = 'pending'
-                RETURNING
-                    id,
-                    tool_name,
-                    permission,
-                    arguments,
-                    reason,
-                    source,
-                    status,
-                    result,
-                    error,
-                    created_at,
-                    decided_at,
-                    executed_at
-            """),
-            {"action_id": action_id},
-        ).mappings().first()
-
-    if row is None:
-        return None
-
-    return _serialize_row(row)
+def claim_pending_action(
+    action_id: int,
+    decided_by: UUID | str | None = None,
+) -> dict | None:
+    """Passe atomiquement une demande pending -> executing (expiration vérifiée)."""
+    return approvals.claim_pending_for_execution(
+        action_id,
+        decided_by=decided_by,
+    )
 
 
-def reject_pending_action(action_id: int, reason: str = "") -> dict | None:
-    """Passe une action pending -> rejected."""
-
-    with engine.begin() as conn:
-        row = conn.execute(
-            text("""
-                UPDATE pending_actions
-                SET
-                    status = 'rejected',
-                    error = COALESCE(NULLIF(:reason, ''), error),
-                    decided_at = NOW()
-                WHERE id = :action_id
-                  AND status = 'pending'
-                RETURNING
-                    id,
-                    tool_name,
-                    permission,
-                    arguments,
-                    reason,
-                    source,
-                    status,
-                    result,
-                    error,
-                    created_at,
-                    decided_at,
-                    executed_at
-            """),
-            {"action_id": action_id, "reason": reason},
-        ).mappings().first()
-
-    if row is None:
-        return None
-
-    return _serialize_row(row)
+def reject_pending_action(
+    action_id: int,
+    reason: str = "",
+    decided_by: UUID | str | None = None,
+) -> dict | None:
+    """Passe atomiquement une demande pending -> rejected (expiration vérifiée)."""
+    return approvals.reject_action(
+        action_id,
+        reason=reason,
+        decided_by=decided_by,
+    )
 
 
 def finalize_pending_action(
@@ -245,47 +89,16 @@ def finalize_pending_action(
     result: dict | None = None,
     error: str | None = None,
 ) -> dict | None:
-    """Enregistre le résultat final (executed / failed) d'une action approuvée."""
-
+    """Enregistre le résultat final (executed / failed) d'une action réservée."""
     if status not in ("executed", "failed"):
         raise ValueError("Statut final invalide.")
 
-    with engine.begin() as conn:
-        row = conn.execute(
-            text("""
-                UPDATE pending_actions
-                SET
-                    status = :status,
-                    result = CAST(:result AS jsonb),
-                    error = :error,
-                    executed_at = NOW()
-                WHERE id = :action_id
-                RETURNING
-                    id,
-                    tool_name,
-                    permission,
-                    arguments,
-                    reason,
-                    source,
-                    status,
-                    result,
-                    error,
-                    created_at,
-                    decided_at,
-                    executed_at
-            """),
-            {
-                "action_id": action_id,
-                "status": status,
-                "result": _to_json(result),
-                "error": error,
-            },
-        ).mappings().first()
-
-    if row is None:
-        return None
-
-    return _serialize_row(row)
+    return approvals.finish_action(
+        action_id,
+        success=(status == "executed"),
+        result=result,
+        error=error,
+    )
 
 
 def log_action(
@@ -315,6 +128,7 @@ def log_action(
                         status,
                         source,
                         pending_action_id,
+                        approval_id,
                         result,
                         error
                     )
@@ -326,6 +140,7 @@ def log_action(
                         :status,
                         :source,
                         :pending_action_id,
+                        :approval_id,
                         CAST(:result AS jsonb),
                         :error
                     )
@@ -338,6 +153,7 @@ def log_action(
                         status,
                         source,
                         pending_action_id,
+                        approval_id,
                         result,
                         error,
                         created_at
@@ -350,6 +166,7 @@ def log_action(
                     "status": status,
                     "source": source,
                     "pending_action_id": pending_action_id,
+                    "approval_id": pending_action_id,
                     "result": _to_json(result),
                     "error": error,
                 },
@@ -398,6 +215,7 @@ def list_action_logs(
                     status,
                     source,
                     pending_action_id,
+                    approval_id,
                     result,
                     error,
                     created_at

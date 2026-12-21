@@ -1,4 +1,4 @@
-import { API_URL } from "./api";
+import { apiFetch, readErrorDetail } from "./api";
 
 export type PlanStep = {
   id: number;
@@ -15,10 +15,8 @@ export type SavedPlan = {
   steps: PlanStep[];
 };
 
-export async function createSavedPlan(
-  goal: string
-): Promise<SavedPlan> {
-  const response = await fetch(`${API_URL}/plans`, {
+export async function createSavedPlan(goal: string): Promise<SavedPlan> {
+  const response = await apiFetch("/plans", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -27,17 +25,17 @@ export async function createSavedPlan(
   });
 
   if (!response.ok) {
-    throw new Error("Impossible de créer le plan.");
+    throw new Error(await readErrorDetail(response));
   }
 
   return response.json();
 }
 
 export async function getSavedPlans(): Promise<SavedPlan[]> {
-  const response = await fetch(`${API_URL}/plans`);
+  const response = await apiFetch("/plans");
 
   if (!response.ok) {
-    throw new Error("Impossible de récupérer les plans.");
+    throw new Error(await readErrorDetail(response));
   }
 
   const data = await response.json();
@@ -45,13 +43,11 @@ export async function getSavedPlans(): Promise<SavedPlan[]> {
   return data.plans;
 }
 
-export async function getSavedPlan(
-  id: number
-): Promise<SavedPlan> {
-  const response = await fetch(`${API_URL}/plans/${id}`);
+export async function getSavedPlan(id: number): Promise<SavedPlan> {
+  const response = await apiFetch(`/plans/${id}`);
 
   if (!response.ok) {
-    throw new Error("Plan introuvable.");
+    throw new Error(await readErrorDetail(response));
   }
 
   return response.json();
@@ -62,32 +58,27 @@ export async function updatePlanStep(
   stepId: number,
   completed: boolean
 ): Promise<SavedPlan> {
-  const response = await fetch(
-    `${API_URL}/plans/${planId}/steps/${stepId}`,
-    {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ completed }),
-    }
-  );
+  const response = await apiFetch(`/plans/${planId}/steps/${stepId}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ completed }),
+  });
 
   if (!response.ok) {
-    throw new Error("Impossible de modifier l'étape.");
+    throw new Error(await readErrorDetail(response));
   }
 
   return response.json();
 }
 
-export async function deleteSavedPlan(
-  id: number
-): Promise<void> {
-  const response = await fetch(`${API_URL}/plans/${id}`, {
+export async function deleteSavedPlan(id: number): Promise<void> {
+  const response = await apiFetch(`/plans/${id}`, {
     method: "DELETE",
   });
 
   if (!response.ok) {
-    throw new Error("Impossible de supprimer le plan.");
+    throw new Error(await readErrorDetail(response));
   }
 }

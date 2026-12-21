@@ -292,3 +292,34 @@ def test_execute_sensitive_tool_denied(monkeypatch):
         json={"arguments": {}, "approved": True},
     )
     assert allowed.status_code == 403
+
+
+def test_chat_stream_sse(monkeypatch):
+    monkeypatch.setattr(
+        main_module,
+        "ask_athena_stream",
+        lambda message: iter([
+            {"type": "delta", "content": "Bonjour "},
+            {"type": "delta", "content": "Khawan"},
+            {"type": "done", "response": "Bonjour Khawan"},
+        ]),
+    )
+    monkeypatch.setattr(main_module, "remember", lambda message: {})
+
+    response = client.post(
+        "/chat/stream",
+        json={"message": "Salut"},
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+
+    events = [
+        json.loads(line.removeprefix("data:").strip())
+        for line in response.text.splitlines()
+        if line.startswith("data:")
+    ]
+    assert events == [
+        {"type": "delta", "content": "Bonjour "},
+        {"type": "delta", "content": "Khawan"},
+        {"type": "done", "response": "Bonjour Khawan"},
+    ]
