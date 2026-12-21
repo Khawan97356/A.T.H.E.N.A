@@ -42,7 +42,7 @@
 | `services/health.py` | `check_database()`, `check_ollama()`, `check_qdrant()` |
 | `services/agents/base.py` | Contrat `BaseAgent` : `name`, `description`, `execute()`, `describe()` |
 | `services/agents/agent_manager.py` | Registre des agents : `list_agents()`, `get()`, `make_plan()`, `gather_context()` |
-| `services/agents/*_agent.py` | `memory_agent` (mémoire filtrée), `planner_agent` (plan via Qwen), `search_agent` (recherche dans `docs/*.md` et `README.md`) |
+| `services/agents/*_agent.py` | `memory_agent` (mémoire filtrée), `planner_agent` (plan via Qwen), `search_agent` (recherche dans `docs/*.md` et `README.md`, plus DuckDuckGo si `ATHENA_WEB_SEARCH_ENABLED=true`) |
 | `services/tools/base.py` | Contrat `BaseTool`, `PermissionLevel` (`read`, `write`, `sensitive`), `describe()`, `to_ollama_schema()` |
 | `services/tools/permissions.py` | `PermissionManager` : autorise `read`, exige `approved=True` pour `write`/`sensitive` |
 | `services/tools/manager.py` | `ToolManager` : enregistrement, métadonnées, schémas Ollama, audit (`audit_logger`), blocage `SENSITIVE` et `WRITE` (sauf `allow_write=True`), et pour `WRITE` : audit obligatoire et exécution uniquement via la chaîne d'approbation (`source` = `approved_action` / `approval_service` + `pending_action_id`) |
@@ -121,5 +121,5 @@ Voir `.env.example` à la racine. `services/api` charge le fichier avec `python-
 
 - Authentification optionnelle par jeton partagé (`ATHENA_API_TOKEN`) : pas encore de comptes utilisateurs complets ni de rôles branchés sur `athena_users`.
 - Les actions `SENSITIVE` restent toujours désactivées et `WRITE` est désactivé par défaut (`allow_write=False`). L'activation par `ATHENA_ALLOW_WRITE=true` exige des contrôles de démarrage réussis ; une écriture ne s'exécute que via la chaîne d'approbation.
-- `search_agent` cherche seulement dans la documentation locale (pas de recherche web).
+- `search_agent` interroge DuckDuckGo (sans clé API) seulement si `ATHENA_WEB_SEARCH_ENABLED=true` ; une panne réseau est tolérée et les résultats locaux restent renvoyés.
 - Les tests d'intégration écrivent dans la vraie base ; la CI les lance avec PostgreSQL, Qdrant et un faux serveur Ollama (`services/api/scripts/fake_ollama.py`).

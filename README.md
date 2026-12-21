@@ -16,7 +16,7 @@ Le dépôt contient deux applications :
 - **Mémoire manuelle** : lister, rechercher, ajouter, modifier et supprimer des souvenirs depuis l'interface ou l'API.
 - **Historique & audit** : la page Historique affiche les sessions avec leur résumé de fin (`GET /sessions`), les échanges enregistrés (`GET /conversations`) et le journal d'actions filtrable par statut (`GET /actions/logs`). Le bouton « Terminer la session » du Chat enregistre un résumé de fin en base (`POST /sessions/{id}/end`).
 - **Outils & actions validées** : `ToolManager` expose les outils `read`, `write` et `sensitive`. Par défaut, `SENSITIVE` est toujours bloqué et `WRITE` reste désactivé (`allow_write=False`). `ATHENA_ALLOW_WRITE=true` active les écritures uniquement si les contrôles de démarrage passent (journal d'audit et table des approbations opérationnels, politique de permission cohérente). Une écriture exécutée passe toujours par la chaîne d'approbation (`/actions/*`) : l'exécution directe est refusée et journalisée.
-- **Agents** : `memory_agent`, `planner_agent`, `search_agent`, listables et exécutables par l'API et depuis la page Agents. `search_agent` cherche par mots-clés dans `docs/*.md` et `README.md` (dossier modifiable avec `ATHENA_DOCS_DIR`).
+- **Agents** : `memory_agent`, `planner_agent`, `search_agent`, listables et exécutables par l'API et depuis la page Agents. `search_agent` cherche par mots-clés dans `docs/*.md` et `README.md` (dossier modifiable avec `ATHENA_DOCS_DIR`) et, si `ATHENA_WEB_SEARCH_ENABLED=true`, ajoute des résultats web DuckDuckGo (titre, adresse, extrait).
 - **Panneau de plans** : la page Plans lance `/plan` (`POST /plan`) depuis l'interface, affiche les étapes proposées et permet de les enregistrer sans les régénérer (`POST /plans` avec `steps`).
 - **Recherche sémantique** : la page Mémoire affiche les souvenirs Qdrant les plus proches d'une question (`GET /memories/semantic?q=...`), avec leur score de proximité.
 - **Authentification locale optionnelle** : définir `ATHENA_API_TOKEN` active une vérification `Authorization: Bearer <token>` (en temps constant) sur toutes les routes API sauf `/` et `/health`.
@@ -119,6 +119,8 @@ Voir [`.env.example`](.env.example) :
 | `QDRANT_HOST` / `QDRANT_PORT` | `localhost` / `6333` | Serveur Qdrant |
 | `ATHENA_EMBED_MODEL` | `nomic-embed-text` | Modèle d'embeddings |
 | `ATHENA_DOCS_DIR` | `docs/` du dépôt | Dossier lu par `search_agent` |
+| `ATHENA_WEB_SEARCH_ENABLED` | `false` | Active la recherche web DuckDuckGo dans `search_agent` |
+| `ATHENA_WEB_SEARCH_TIMEOUT` | `10` | Délai maximal de la requête web (secondes) |
 | `ATHENA_ALLOWED_DIRS` | `docs/` et `workspace/` | Dossiers autorisés pour les outils fichiers |
 | `ATHENA_MAX_DOCUMENT_BYTES` | `200000` | Taille maximale d'un document lu/écrit |
 | `ATHENA_ALLOWED_APPS` | Liste intégrée | Liste blanche JSON des applications pour `open_app` |
@@ -156,7 +158,7 @@ services/api/
 ## Limites connues
 
 - L'extraction mémoire tourne après l'envoi de la réponse : un souvenir est utilisable au message suivant.
-- `search_agent` ne cherche que dans la documentation locale, pas sur le web.
+- La recherche web de `search_agent` est désactivée par défaut ; une fois activée, elle dépend de la disponibilité de DuckDuckGo.
 - L'authentification locale (`ATHENA_API_TOKEN`) est optionnelle et mono-utilisateur ; aucun système multi-comptes n'est branché sur `athena_users` pour l'instant.
 - Les actions `SENSITIVE` restent toujours désactivées et `WRITE` est désactivé par défaut (`allow_write=False`). Quand `ATHENA_ALLOW_WRITE=true` l'active, seules les actions passées par la chaîne d'approbation s'exécutent.
 - La voix, la vision et le contrôle complet du PC décrits dans le cahier des charges ne sont pas encore implémentés.

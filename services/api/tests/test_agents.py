@@ -7,6 +7,7 @@ from app.services.agents.planner_agent import PlannerAgent
 from app.services.agents.search_agent import SearchAgent
 from app.services.agents import memory_agent as memory_agent_module
 from app.services.agents import planner_agent as planner_agent_module
+from app.services.agents import search_agent as search_agent_module
 
 
 def test_memory_agent_filtre(monkeypatch):
@@ -138,3 +139,133 @@ def test_search_agent_documentation_du_depot():
 
     assert len(result["results"]) > 0
     assert any(item["source"].startswith("docs/") for item in result["results"])
+
+
+def test_recherche_web_desactivee_par_defaut(tmp_path, monkeypatch):
+    monkeypatch.delenv("ATHENA_WEB_SEARCH_ENABLED", raising=False)
+
+    def boom(query, limit=5):
+        raise AssertionError("La recherche web ne doit pas être appelée")
+
+    monkeypatch.setattr(search_agent_module, "web_search", boom)
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "guide.md").write_text(
+        "# Qdrant\n\nLa mémoire utilise Qdrant.\n",
+        encoding="utf-8",
+    )
+
+    result = SearchAgent(docs_dir=docs).execute("qdrant")
+
+    assert result["results"]
+    assert all(item["source"] != "web" for item in result["results"])
+
+
+def test_recherche_web_activee_ajoute_les_resultats(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATHENA_WEB_SEARCH_ENABLED", "true")
+    monkeypatch.setattr(
+        search_agent_module,
+        "web_search",
+        lambda query, limit=5: [
+            {
+                "source": "web",
+                "title": "Documentation Qdrant",
+                "url": "https://qdrant.tech/documentation/",
+                "snippet": "Recherche vectorielle open source.",
+            }
+        ],
+    )
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "guide.md").write_text(
+        "# Qdrant\n\nLa mémoire utilise Qdrant.\n",
+        encoding="utf-8",
+    )
+
+    result = SearchAgent(docs_dir=docs).execute("qdrant")
+
+    assert any(item["source"] == "web" for item in result["results"])
+    web_item = next(
+        item for item in result["results"] if item["source"] == "web"
+    )
+    assert web_item["url"] == "https://qdrant.tech/documentation/"
+
+
+def test_recherche_web_en_echec_garde_le_local(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATHENA_WEB_SEARCH_ENABLED", "true")
+
+    def boom(query, limit=5):
+        raise RuntimeError("réseau coupé")
+
+    monkeypatch.setattr(search_agent_module, "web_search", boom)
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "guide.md").write_text(
+        "# Qdrant\n\nLa mémoire utilise Qdrant.\n",
+        encoding="utf-8",
+    )
+
+    result = SearchAgent(docs_dir=docs).execute("qdrant")
+
+    assert len(result["results"]) == 1
+    assert result["results"][0]["source"] == "docs/guide.md"
+
+
+def test_parse_web_results_extrait_titre_url_et_extrait():
+    html_text = (
+        '<div class="result">'
+        '<a rel="nofollow" class="result__a" '
+        'href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fpage&amp;rut=abc">'
+        'Titre &amp; <b>exemple</b></a>'
+        '<a class="result__snippet" href="#">Un extrait utile.</a>'
+        '</div>'
+        '<div class="result">'
+        '<a rel="nofollow" class="result__a" '
+        'href="https://second.example/">Deuxième</a>'
+        '</div>'
+    )
+
+    results = search_agent_module.parse_web_results(html_text)
+
+    assert results == [
+        {
+            "source": "web",
+            "title": "Titre & exemple",
+            "url": "https://example.com/page",
+            "snippet": "Un extrait utile.",
+        },
+        {
+            "source": "web",
+            "title": "Deuxième",
+            "url": "https://second.example/",
+            "snippet": "",
+        },
+    ]
+
+
+def test_web_search_appelle_duckduckgo(monkeypatch):
+    calls = {}
+
+    class FakeResponse:
+        text = (
+            '<a class="result__a" href="https://example.com/">Exemple</a>'
+        )
+
+        def raise_for_status(self):
+            pass
+
+    def fake_get(url, **kwargs):
+        calls["url"] = url
+        calls["kwargs"] = kwargs
+        return FakeResponse()
+
+    monkeypatch.setattr(search_agent_module.httpx, "get", fake_get)
+
+    results = search_agent_module.web_search("qdrant", limit=3)
+
+    assert calls["url"] == search_agent_module.WEB_SEARCH_ENDPOINT
+    assert calls["kwargs"]["params"] == {"q": "qdrant"}
+    assert results[0]["url"] == "https://example.com/"

@@ -1,10 +1,18 @@
-"""Recherche par mots-clés dans la documentation locale du dépôt."""
+"""Recherche par mots-clés dans la documentation locale du dépôt et, en option, sur le web."""
 
+import html
+import logging
 import os
 import re
+import urllib.parse
 from pathlib import Path
 
+import httpx
+
 from app.services.agents.base import BaseAgent
+
+
+logger = logging.getLogger(__name__)
 
 # search_agent.py -> agents -> services -> app -> api -> services -> racine du dépôt
 ROOT_DIR = Path(__file__).resolve().parents[5]
@@ -12,6 +20,15 @@ ROOT_DIR = Path(__file__).resolve().parents[5]
 MAX_RESULTS = 5
 MAX_SNIPPET_LENGTH = 240
 MAX_FILE_SIZE = 200_000
+
+WEB_SEARCH_ENDPOINT = "https://html.duckduckgo.com/html/"
+WEB_SEARCH_TIMEOUT = 10.0
+WEB_SEARCH_USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+)
+
+TRUE_VALUES = {"1", "true", "yes", "on"}
 
 HEADING_RE = re.compile(r"^#{1,6}\s+(.*)$", re.MULTILINE)
 WORD_RE = re.compile(r"[\w'-]+")
@@ -43,6 +60,116 @@ def _sections(content: str) -> list[tuple[str, str]]:
     return sections
 
 
+def is_web_search_enabled() -> bool:
+    """La recherche web est active seulement si ATHENA_WEB_SEARCH_ENABLED vaut true."""
+
+    return (
+        os.getenv("ATHENA_WEB_SEARCH_ENABLED", "").strip().lower()
+        in TRUE_VALUES
+    )
+
+
+def _clean_html(fragment: str) -> str:
+    """Retire les balises HTML et décode les entités."""
+
+    text = re.sub(r"<[^>]+>", "", fragment)
+
+    return html.unescape(text).strip()
+
+
+def _decode_result_url(url: str) -> str:
+    """Récupère l'adresse réelle derrière le lien de redirection DuckDuckGo."""
+
+    url = html.unescape(url)
+
+    if url.startswith("//"):
+        url = "https:" + url
+
+    parsed = urllib.parse.urlparse(url)
+
+    if "duckduckgo.com" in parsed.netloc and parsed.path.startswith("/l/"):
+        target = urllib.parse.parse_qs(parsed.query).get("uddg")
+
+        if target:
+            return target[0]
+
+    return url
+
+
+def parse_web_results(
+    html_text: str,
+    limit: int = MAX_RESULTS,
+) -> list[dict[str, str]]:
+    """Extrait titre, adresse et extrait des résultats de la page DuckDuckGo."""
+
+    blocks = re.split(r'class="result__a"', html_text)[1:]
+
+    results: list[dict[str, str]] = []
+
+    for block in blocks:
+        href_match = re.search(r'href="([^"]+)"', block)
+        title_match = re.search(r"^[^>]*>(.*?)</a>", block, re.DOTALL)
+
+        if not href_match or not title_match:
+            continue
+
+        title = _clean_html(title_match.group(1))
+        url = _decode_result_url(href_match.group(1))
+
+        if not title or not url:
+            continue
+
+        snippet_match = re.search(
+            r'class="result__snippet"[^>]*>(.*?)</a>',
+            block,
+            re.DOTALL,
+        )
+        snippet = (
+            _clean_html(snippet_match.group(1))
+            if snippet_match
+            else ""
+        )
+
+        results.append(
+            {
+                "source": "web",
+                "title": title,
+                "url": url,
+                "snippet": snippet[:MAX_SNIPPET_LENGTH],
+            }
+        )
+
+        if len(results) >= limit:
+            break
+
+    return results
+
+
+def web_search(
+    query: str,
+    limit: int = MAX_RESULTS,
+) -> list[dict[str, str]]:
+    """Cherche des pages web avec DuckDuckGo (sans clé API)."""
+
+    try:
+        timeout = float(
+            os.getenv("ATHENA_WEB_SEARCH_TIMEOUT", str(WEB_SEARCH_TIMEOUT))
+        )
+    except ValueError:
+        timeout = WEB_SEARCH_TIMEOUT
+
+    response = httpx.get(
+        WEB_SEARCH_ENDPOINT,
+        params={"q": query},
+        headers={"User-Agent": WEB_SEARCH_USER_AGENT},
+        timeout=timeout,
+        follow_redirects=True,
+    )
+    response.raise_for_status()
+
+    return parse_web_results(response.text, limit=limit)
+
+
 def _snippet(text: str, terms: list[str]) -> str:
     """Extrait un court passage autour du premier mot trouvé."""
     collapsed = " ".join(text.split())
@@ -69,7 +196,10 @@ def _snippet(text: str, terms: list[str]) -> str:
 
 class SearchAgent(BaseAgent):
     name = "search_agent"
-    description = "Recherche par mots-clés dans la documentation locale (docs/ et README.md)."
+    description = (
+        "Recherche par mots-clés dans la documentation locale (docs/ et README.md) "
+        "et, si ATHENA_WEB_SEARCH_ENABLED=true, sur le web (DuckDuckGo)."
+    )
 
     def __init__(self, docs_dir: str | Path | None = None):
         configured = docs_dir if docs_dir is not None else os.getenv("ATHENA_DOCS_DIR")
@@ -146,7 +276,18 @@ class SearchAgent(BaseAgent):
 
         matches.sort(key=lambda item: (-item[0], item[1]))
 
+        results = [item[2] for item in matches[:MAX_RESULTS]]
+
+        if is_web_search_enabled():
+            try:
+                results.extend(web_search(query))
+            except Exception:
+                logger.warning(
+                    "Recherche web indisponible",
+                    exc_info=True,
+                )
+
         return {
             "query": query,
-            "results": [item[2] for item in matches[:MAX_RESULTS]],
+            "results": results,
         }
