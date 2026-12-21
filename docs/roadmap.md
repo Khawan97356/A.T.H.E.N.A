@@ -1,0 +1,47 @@
+# Feuille de route d'ATHENA
+
+État au 20 décembre 2026, basé sur le code présent dans le dépôt.
+
+## Fait
+
+- API FastAPI : `/chat`, `/memories` (liste, recherche, ajout, modification, suppression), `/conversations`, `/agents`, `/agents/{name}/run`, `/plan`, `/plans` (CRUD et suivi des étapes), `/tools`, `/tools/system`, `/tools/{name}/execute`, `/health`.
+- Mémoire PostgreSQL : extractions automatiques en tâche de fond (schéma JSON strict + liste blanche de clés), historique des conversations, plans persistés avec mise à jour automatique du statut (`active` / `completed`).
+- Mémoire sémantique Qdrant : embeddings `nomic-embed-text`, recherche des 5 souvenirs les plus proches.
+- Agents : contrat `BaseAgent`, registre `AgentManager`, trois agents (`memory_agent`, `planner_agent` avec Qwen en local, `search_agent`).
+- Système d'outils avec permissions (`read`, `write`, `sensitive`) : `ToolManager`, `PermissionManager`, schémas Ollama générés dynamiquement pour les outils en lecture seule (`system_info`, `current_datetime`, `search_memories`, `search_docs`), intégration dans `/chat` avec plafond d'appels.
+- `search_agent` : recherche par mots-clés dans `docs/*.md` et `README.md`, résultats classés par pertinence avec extrait.
+- Extraction mémoire : `technologies` et `interests` acceptent une liste JSON (stockée en texte séparé par des virgules).
+- Interface React : Dashboard avec état réel des services, Chat, Historique (`/conversations`), Mémoire (ajout et recherche inclus), Agents (avec gestion et suivi des plans), Outils (`/tools`), Paramètres.
+- Authentification locale optionnelle : jeton Bearer `ATHENA_API_TOKEN` (vérification en temps constant) protégeant les routes API sauf `/` et `/health`, configurable côté front dans Paramètres.
+- Streaming des réponses : endpoint `POST /chat/stream` (SSE) consommé par la page Chat avec affichage des outils sollicités.
+- Consolidation mémoire : fusion sans doublons des clés de type liste (`technologies`, `interests`) dans `save_memories()`.
+- Exécution directe d'agents dans la page Agents (`GET /agents` + `POST /agents/{name}/run`).
+- Journal d'audit filtrable dans la page Historique (`GET /actions/logs`) et affichage de la politique serveur active dans la page Outils (`GET /tools/config`).
+- Unification des approbations : `tool_approvals` (`006_unify_approvals.sql`) sert désormais de table unique pour `/actions/*` et `ApprovalService`, avec expiration, transition atomique `pending → executing` et traçabilité `requested_by` / `decided_by`.
+- Tests unitaires sans base ni Ollama (118 tests), tests d'intégration séparés, CI GitHub Actions (`python -m app.migrations.run`).
+
+## Prochaines étapes
+
+### Court terme
+
+1. **Historique par session** : résumé de fin de conversation conservé en base.
+2. **Activation contrôlée des écritures** : valider l'audit et la chaîne d'approbation avant d'activer `allow_write=True`.
+
+### Moyen terme
+
+6. **Panneau de plans** : lancer `/plan` depuis l'interface et afficher les étapes.
+7. **Recherche sémantique dans l'interface** : afficher les souvenirs Qdrant proches d'une question.
+8. **Recherche web dans `search_agent`** : ajouter une source externe, activable par variable d'environnement.
+
+### Long terme
+
+9. **Contrôle du PC** derrière une liste blanche de commandes et de dossiers.
+10. **Interaction vocale** : reconnaissance et synthèse locales.
+11. **Vision locale** : lecture d'une capture d'écran par un modèle Ollama dédié.
+12. **Automatisations** : tâches planifiées avec journal d'exécution.
+
+## Hors périmètre pour l'instant
+
+- Application mobile native.
+- Comptes multiples ou foyer partagé.
+- Synchronisation cloud.

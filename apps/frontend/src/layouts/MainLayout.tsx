@@ -18,12 +18,15 @@ export default function MainLayout() {
         <nav className="flex flex-col gap-3">
           <Link to="/">Dashboard</Link>
           <Link to="/chat">Chat</Link>
+          <Link to="/history">Historique</Link>
           <Link to="/memory">Memory</Link>
+          <Link to="/agents">Agents</Link>
+          <Link to="/tools">Outils</Link>
           <Link to="/settings">Paramètres</Link>
         </nav>
       </aside>
 
-      <main className="flex-1 p-6">
+      <main className="flex-1 overflow-y-auto p-6">
         <Outlet />
       </main>
     </div>

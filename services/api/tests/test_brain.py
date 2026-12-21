@@ -7,6 +7,8 @@ d7d21db : un appel au niveau module levait NameError au démarrage.
 from app.services import brain
 import app.services.brain as brain
 
+from types import SimpleNamespace
+
 
 def test_remember_enregistre_les_souvenirs(monkeypatch):
     saved = {}
@@ -79,7 +81,7 @@ def test_brain_response(
         lambda limit: sample_conversations,
     )
 
-    def fake_chat(model, messages, options):
+    def fake_chat(model, messages, options, tools=None):
 
         assert model == "qwen3:8b"
 
@@ -93,14 +95,15 @@ def test_brain_response(
             "content": "Quels sont mes objectifs ?",
         }
 
-        return {
-            "message": {
-                "content": (
+        return SimpleNamespace(
+            message=SimpleNamespace(
+                content=(
                     "Tu souhaites devenir "
                     "développeur au Canada."
-                )
-            }
-        }
+                ),
+                tool_calls=[],
+            )
+        )
 
     monkeypatch.setattr(
         brain,
@@ -162,11 +165,12 @@ def test_brain_without_qdrant(monkeypatch):
     monkeypatch.setattr(
         brain,
         "chat",
-        lambda model, messages, options: {
-            "message": {
-                "content": "Bonjour Khawan."
-            }
-        },
+        lambda model, messages, options, tools=None: SimpleNamespace(
+            message=SimpleNamespace(
+                content="Bonjour Khawan.",
+                tool_calls=[],
+            )
+        ),
     )
 
     monkeypatch.setattr(
@@ -214,3 +218,137 @@ def test_remember(monkeypatch):
     assert result["technologies"] == "React, Python"
 
     assert saved["technologies"] == "React, Python"
+
+
+def test_brain_executes_read_tool_call(monkeypatch):
+    monkeypatch.setattr(brain, "build_user_context", lambda: "")
+    monkeypatch.setattr(brain, "get_semantic_context", lambda message, limit: "")
+    monkeypatch.setattr(brain, "get_recent_conversations", lambda limit: [])
+    monkeypatch.setattr(brain, "save_conversation", lambda message, response: None)
+    monkeypatch.setattr(brain, "store_memory", lambda text: None)
+
+    calls = []
+
+    def fake_chat(model, messages, options, tools=None):
+        calls.append({"messages": list(messages), "tools": tools})
+
+        if len(calls) == 1:
+            assert any(
+                tool["function"]["name"] == "search_docs"
+                for tool in tools
+            )
+            return SimpleNamespace(
+                message=SimpleNamespace(
+                    content="",
+                    tool_calls=[
+                        SimpleNamespace(
+                            function=SimpleNamespace(
+                                name="search_docs",
+                                arguments={"query": "qdrant"},
+                            )
+                        )
+                    ],
+                )
+            )
+
+        tool_messages = [m for m in messages if m.get("role") == "tool"]
+        assert len(tool_messages) == 1
+        assert tool_messages[0]["tool_name"] == "search_docs"
+        assert '"success": true' in tool_messages[0]["content"]
+
+        return SimpleNamespace(
+            message=SimpleNamespace(
+                content="Qdrant sert à la mémoire sémantique.",
+                tool_calls=[],
+            )
+        )
+
+    monkeypatch.setattr(brain, "chat", fake_chat)
+
+    answer = brain.ask_athena("À quoi sert Qdrant ?")
+
+    assert answer == "Qdrant sert à la mémoire sémantique."
+    assert len(calls) == 2
+
+
+def test_brain_refuses_sensitive_and_unknown_tools(monkeypatch):
+    from app.services.tools.base import BaseTool, PermissionLevel
+
+    class TempSensitiveTool(BaseTool):
+        @property
+        def name(self) -> str:
+            return "temp_sensitive"
+
+        @property
+        def permission(self) -> PermissionLevel:
+            return PermissionLevel.SENSITIVE
+
+        def execute(self, **kwargs) -> dict:
+            raise AssertionError("Ne doit jamais être exécuté depuis /chat")
+
+    monkeypatch.setitem(
+        brain.tool_manager.tools,
+        "temp_sensitive",
+        TempSensitiveTool(),
+    )
+
+    assert brain._execute_tool("unknown_tool", {}) == {
+        "success": False,
+        "error": "Outil inconnu",
+    }
+    assert brain._execute_tool("temp_sensitive", {}) == {
+        "success": False,
+        "error": "Outil non autorisé",
+    }
+
+
+def test_brain_stream_with_tool_call(monkeypatch):
+    monkeypatch.setattr(brain, "build_user_context", lambda: "")
+    monkeypatch.setattr(brain, "get_semantic_context", lambda message, limit: "")
+    monkeypatch.setattr(brain, "get_recent_conversations", lambda limit: [])
+    saved = {}
+    monkeypatch.setattr(
+        brain,
+        "save_conversation",
+        lambda message, response: saved.update(
+            {"message": message, "response": response}
+        ),
+    )
+    monkeypatch.setattr(brain, "store_memory", lambda text: None)
+
+    def fake_chat(model, messages, options, tools=None, stream=False):
+        if not stream:
+            return SimpleNamespace(
+                message=SimpleNamespace(
+                    content="",
+                    tool_calls=[
+                        SimpleNamespace(
+                            function=SimpleNamespace(
+                                name="search_docs",
+                                arguments={"query": "qdrant"},
+                            )
+                        )
+                    ],
+                )
+            )
+        return iter([
+            {"message": {"content": "Qdrant "}},
+            {"message": {"content": "stocke les vecteurs."}},
+        ])
+
+    monkeypatch.setattr(brain, "chat", fake_chat)
+
+    events = list(brain.ask_athena_stream("À quoi sert Qdrant ?"))
+
+    assert events[0]["type"] == "tool"
+    assert events[0]["tool"] == "search_docs"
+    assert events[1] == {"type": "delta", "content": "Qdrant "}
+    assert events[2] == {"type": "delta", "content": "stocke les vecteurs."}
+    assert events[3] == {
+        "type": "done",
+        "response": "Qdrant stocke les vecteurs.",
+    }
+    assert saved == {
+        "message": "À quoi sert Qdrant ?",
+        "response": "Qdrant stocke les vecteurs.",
+    }

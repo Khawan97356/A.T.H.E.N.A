@@ -1,5 +1,6 @@
 from app.services import brain
 
+from types import SimpleNamespace
 
 def test_hybrid_rag(monkeypatch):
 
@@ -34,19 +35,20 @@ def test_hybrid_rag(monkeypatch):
 
     captured_messages = []
 
-    def fake_chat(model, messages, options):
+    def fake_chat(model, messages, options, tools=None):
 
         captured_messages.extend(messages)
 
-        return {
-            "message": {
-                "content": (
+        return SimpleNamespace(
+            message=SimpleNamespace(
+                content=(
                     "Tu développes ATHENA et "
                     "souhaites devenir développeur "
                     "au Canada."
-                )
-            }
-        }
+                ),
+                tool_calls=[],
+            )
+        )
 
     monkeypatch.setattr(
         brain,
@@ -105,15 +107,16 @@ def test_user_question_is_last_message(monkeypatch):
 
     messages_received = []
 
-    def fake_chat(model, messages, options):
+    def fake_chat(model, messages, options, tools=None):
 
         messages_received.extend(messages)
 
-        return {
-            "message": {
-                "content": "Je vais bien."
-            }
-        }
+        return SimpleNamespace(
+            message=SimpleNamespace(
+                content="Je vais bien.",
+                tool_calls=[],
+            )
+        )
 
     monkeypatch.setattr(
         brain,

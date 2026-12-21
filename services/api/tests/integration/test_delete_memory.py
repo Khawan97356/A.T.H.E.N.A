@@ -1,7 +1,12 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
 from app.services.memory import (
     save_memory,
     get_memory,
 )
+
+client = TestClient(app)
 
 
 def test_memory_lifecycle():

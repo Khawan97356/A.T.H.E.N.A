@@ -1,4 +1,9 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
 from app.services.memory import save_memory
+
+client = TestClient(app)
 
 
 def test_update_memory():

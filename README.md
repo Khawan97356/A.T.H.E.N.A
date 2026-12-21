@@ -1,38 +1,155 @@
-ATHENA
-ATHENA (Autonomous Thinking Heuristic Enhanced Neural Assistant) est une intelligence artificielle personnelle autonome fonctionnant localement.
+# ATHENA
 
-Objectifs
-IA locale
-Mémoire persistante
-Contrôle du PC
-Domotique
-Vision artificielle
-Interaction vocale
-Architecture modulaire
+**Autonomous Thinking Heuristic Enhanced Neural Assistant** — assistant intelligent personnel, exécuté en local.
 
-Stack
-Frontend
+Le dépôt contient deux applications :
 
-React
-TypeScript
-TailwindCSS
+| Dossier | Contenu | Technologie |
+| --- | --- | --- |
+| `apps/frontend/` | Interface web (Dashboard, Chat, Historique, Mémoire, Agents, Paramètres) | React 19, TypeScript, Vite, TailwindCSS 4 |
+| `services/api/` | API : dialogue, mémoire, agents, santé | FastAPI, SQLAlchemy, PostgreSQL, Qdrant, Ollama |
 
-Backend
+## Fonctionnalités
 
-FastAPI
-Python
+- **Dialogue** : `POST /chat` (et `POST /chat/stream` en Server-Sent Events) combinent la mémoire structurée (PostgreSQL), les souvenirs sémantiques (Qdrant), l'historique récent et les outils locaux autorisés.
+- **Mémoire automatique & consolidation** : après chaque réponse, un petit modèle (`qwen3:4b`) extrait les faits durables du message et les enregistre en tâche de fond. `technologies` et `interests` acceptent plusieurs valeurs et sont fusionnées sans doublons avec les valeurs existantes (plafonnées à 200 caractères).
+- **Mémoire manuelle** : lister, rechercher, ajouter, modifier et supprimer des souvenirs depuis l'interface ou l'API.
+- **Historique & audit** : la page Historique affiche les échanges enregistrés (`GET /conversations`) et le journal d'actions filtrable par statut (`GET /actions/logs`).
+- **Outils & actions validées** : `ToolManager` expose les outils `read`, `write` et `sensitive`. Par défaut, `SENSITIVE` est toujours bloqué et `WRITE` reste désactivé (`allow_write=False`) jusqu'à validation complète de la couche d'autorisation.
+- **Agents** : `memory_agent`, `planner_agent`, `search_agent`, listables et exécutables par l'API et depuis la page Agents. `search_agent` cherche par mots-clés dans `docs/*.md` et `README.md` (dossier modifiable avec `ATHENA_DOCS_DIR`).
+- **Authentification locale optionnelle** : définir `ATHENA_API_TOKEN` active une vérification `Authorization: Bearer <token>` (en temps constant) sur toutes les routes API sauf `/` et `/health`.
+- **Santé** : `/health` vérifie la base, Ollama et Qdrant.
 
-Services
-Rust
+## Prérequis
 
-IA
-Ollama
-Qwen
+- Python 3.12
+- Node.js 22 et npm
+- Docker (PostgreSQL 17 et Qdrant)
+- [Ollama](https://ollama.com) avec les modèles :
 
-Base de données
+```bash
+ollama pull qwen3:8b
+ollama pull qwen3:4b
+ollama pull nomic-embed-text
+```
 
-PostgreSQL
-Qdrant
-Redis
+## Démarrage
 
-Architecture
+### 1. Services (PostgreSQL + Qdrant)
+
+```bash
+docker compose up -d
+```
+
+### 2. API
+
+```bash
+cd services/api
+python -m venv .venv
+source .venv/bin/activate          # Windows : .venv\Scripts\activate
+pip install -r requirements.txt
+cp ../../.env.example ../../.env   # puis adapter si besoin
+
+python -m app.migrations.run
+python ../../create_qdrant_collection.py
+
+uvicorn app.main:app --reload
+```
+
+L'API écoute sur `http://localhost:8000`. Documentation interactive : `http://localhost:8000/docs`.
+
+### 3. Frontend
+
+```bash
+cd apps/frontend
+npm install
+npm run dev
+```
+
+L'interface écoute sur `http://localhost:5173`. Elle appelle `http://localhost:8000` par défaut ; la variable `VITE_API_URL` permet de changer l'adresse.
+
+## Endpoints
+
+| Méthode | Route | Rôle |
+| --- | --- | --- |
+| GET | `/` | Message de vie |
+| GET | `/health` | État de la base, d'Ollama et de Qdrant |
+| POST | `/chat` | Question → réponse ; extraction mémoire en arrière-plan |
+| POST | `/chat/stream` | Réponse en streaming SSE (`tool`, `delta`, `done`) |
+| GET | `/memories?limit=30` | Liste des souvenirs |
+| GET | `/memories/search?q=...` | Recherche dans les clés et les valeurs |
+| POST | `/memories` | Ajouter un souvenir `{key, value}` |
+| PUT | `/memories/{key}` | Modifier un souvenir `{value}` |
+| DELETE | `/memories/{key}` | Supprimer un souvenir |
+| GET | `/conversations?limit=20` | Historique des échanges |
+| GET | `/agents` | Liste des agents |
+| POST | `/agents/{name}/run` | Exécuter un agent `{input}` |
+| POST | `/plan` | Demander un plan à `planner_agent` `{goal}` |
+| GET / POST | `/plans` | Lister ou créer et enregistrer un plan |
+| GET / DELETE | `/plans/{id}` | Lire ou supprimer un plan |
+| PATCH | `/plans/{id}/steps/{step_id}` | Cocher/décocher une étape |
+| GET | `/tools` | Liste et schémas des outils enregistrés |
+| GET | `/tools/config` | Dossiers/apps autorisés et politique active (`allow_write`, `sensitive_enabled`, `auth_enabled`) |
+| POST | `/tools/{name}/execute` | Exécuter un outil (soumis à `ToolManager`) |
+| GET | `/actions/pending` | Lister les demandes d'actions en attente |
+| POST | `/actions/request` | Proposer une action pour validation |
+| POST | `/actions/{id}/approve` | Valider et tenter l'exécution d'une action |
+| POST | `/actions/{id}/reject` | Refuser une action en attente |
+| GET | `/actions/logs` | Journal d'audit des outils et actions (filtrable par `tool_name` / `status`) |
+
+## Variables d'environnement
+
+Voir [`.env.example`](.env.example) :
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `DATABASE_URL` | — | Connexion PostgreSQL (obligatoire) |
+| `OLLAMA_HOST` | `http://localhost:11434` | Serveur Ollama |
+| `ATHENA_CHAT_MODEL` | `qwen3:8b` | Modèle de dialogue |
+| `ATHENA_EXTRACTION_MODEL` | `qwen3:4b` | Modèle d'extraction mémoire |
+| `ATHENA_EXTRACTION_TIMEOUT` | `30` | Délai max de l'extraction (secondes) |
+| `ATHENA_HISTORY_LIMIT` | `10` | Nombre de tours envoyés au modèle |
+| `ATHENA_MEMORY_LIMIT` | `30` | Souvenirs lus par requête |
+| `QDRANT_HOST` / `QDRANT_PORT` | `localhost` / `6333` | Serveur Qdrant |
+| `ATHENA_EMBED_MODEL` | `nomic-embed-text` | Modèle d'embeddings |
+| `ATHENA_DOCS_DIR` | `docs/` du dépôt | Dossier lu par `search_agent` |
+| `ATHENA_ALLOWED_DIRS` | `docs/` et `workspace/` | Dossiers autorisés pour les outils fichiers |
+| `ATHENA_MAX_DOCUMENT_BYTES` | `200000` | Taille maximale d'un document lu/écrit |
+| `ATHENA_ALLOWED_APPS` | Liste intégrée | Liste blanche JSON des applications pour `open_app` |
+| `ATHENA_API_TOKEN` | — (désactivé) | Jeton Bearer optionnel protégeant l'API (sauf `/` et `/health`) |
+
+## Tests
+
+```bash
+cd services/api
+pytest -q --ignore=tests/integration    # tests unitaires, sans base ni Ollama
+pytest -q tests/integration             # nécessite PostgreSQL, Qdrant et Ollama
+```
+
+Les tests d'intégration utilisent la base `DATABASE_URL` et écrivent dedans. Sans Ollama installé, `python scripts/fake_ollama.py` démarre un faux serveur local adapté à ces tests. La CI lance un job d'intégration avec PostgreSQL, Qdrant et ce faux serveur.
+
+## Structure
+
+```
+apps/frontend/          Interface React
+docs/                   Cahier des charges, architecture, base de données, feuille de route
+services/api/
+  app/
+    database/           Connexion SQLAlchemy
+    migrations/         SQL (001–006) + lanceur `python -m app.migrations.run`
+    repositories/       Accès PostgreSQL (plans, actions, approbations)
+    security/           Identité et authentification Bearer optionnelle
+    services/           Brain, mémoire, contexte, agents, outils, santé, Qdrant
+    main.py             Point d'entrée uvicorn
+  scripts/              Faux serveur Ollama pour les tests d'intégration
+  tests/                Tests unitaires et d'intégration
+.github/workflows/ci.yml  Intégration continue
+```
+
+## Limites connues
+
+- L'extraction mémoire tourne après l'envoi de la réponse : un souvenir est utilisable au message suivant.
+- `search_agent` ne cherche que dans la documentation locale, pas sur le web.
+- L'authentification locale (`ATHENA_API_TOKEN`) est optionnelle et mono-utilisateur ; aucun système multi-comptes n'est branché sur `athena_users` pour l'instant.
+- Les actions `SENSITIVE` restent toujours désactivées et `WRITE` est désactivé par défaut (`allow_write=False`).
+- La voix, la vision et le contrôle complet du PC décrits dans le cahier des charges ne sont pas encore implémentés.

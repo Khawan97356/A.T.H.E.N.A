@@ -1,29 +1,101 @@
 import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import {
-  getMemories,
+  addMemory,
   deleteMemory,
+  getMemories,
+  searchMemories,
   updateMemory,
 } from "../services/api";
-
-type MemoryItem = {
-  key: string;
-  value: string;
-};
+import type { MemoryItem } from "../services/api";
 
 export default function Memory() {
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [newKey, setNewKey] = useState("");
+  const [newValue, setNewValue] = useState("");
+  const [query, setQuery] = useState("");
+  const [activeQuery, setActiveQuery] = useState("");
+  const [error, setError] = useState("");
 
   useEffect(() => {
     loadMemories();
   }, []);
 
   async function loadMemories() {
+    setError("");
+
     try {
       const data = await getMemories();
       setMemories(data.memories ?? []);
+      setActiveQuery("");
+    } catch {
+      setError("API injoignable");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function runSearch(term: string) {
+    setError("");
+
+    try {
+      const data = await searchMemories(term);
+      setMemories(data.memories ?? []);
+      setActiveQuery(term);
+    } catch {
+      setError("Recherche impossible : API injoignable.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function refresh() {
+    if (activeQuery) {
+      await runSearch(activeQuery);
+    } else {
+      await loadMemories();
+    }
+  }
+
+  async function handleSearch(event: FormEvent) {
+    event.preventDefault();
+
+    const term = query.trim();
+
+    if (!term) {
+      setQuery("");
+      await loadMemories();
+      return;
+    }
+
+    await runSearch(term);
+  }
+
+  function clearSearch() {
+    setQuery("");
+    loadMemories();
+  }
+
+  async function handleAdd() {
+    const key = newKey.trim().toLowerCase();
+    const value = newValue.trim();
+
+    if (!key || !value) {
+      return;
+    }
+
+    setError("");
+
+    try {
+      await addMemory(key, value);
+      setNewKey("");
+      setNewValue("");
+      await refresh();
+    } catch {
+      setError(
+        "Ajout refusé : clé en minuscules (chiffres et _ autorisés) et API joignable."
+      );
     }
   }
 
@@ -33,7 +105,7 @@ export default function Memory() {
     }
 
     await deleteMemory(key);
-    await loadMemories();
+    await refresh();
   }
 
   async function handleEdit(
@@ -54,7 +126,7 @@ export default function Memory() {
       newValue
     );
 
-    await loadMemories();
+    await refresh();
   }
 
   return (
@@ -72,7 +144,76 @@ export default function Memory() {
         </button>
       </div>
 
+      <form
+        onSubmit={handleSearch}
+        className="mb-4 flex flex-wrap gap-2 rounded-xl bg-zinc-900 p-4"
+      >
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Rechercher dans les souvenirs..."
+          className="flex-1 rounded bg-zinc-800 px-3 py-2"
+        />
+
+        <button
+          type="submit"
+          className="rounded bg-cyan-500 px-4 py-2 font-semibold text-black"
+        >
+          Rechercher
+        </button>
+
+        {activeQuery && (
+          <button
+            type="button"
+            onClick={clearSearch}
+            className="rounded bg-zinc-700 px-4 py-2"
+          >
+            Tout afficher
+          </button>
+        )}
+      </form>
+
+      <div className="mb-6 flex flex-wrap gap-2 rounded-xl bg-zinc-900 p-4">
+        <input
+          value={newKey}
+          onChange={(e) => setNewKey(e.target.value)}
+          placeholder="clé (ex. user_name)"
+          className="rounded bg-zinc-800 px-3 py-2"
+        />
+
+        <input
+          value={newValue}
+          onChange={(e) => setNewValue(e.target.value)}
+          placeholder="valeur"
+          className="flex-1 rounded bg-zinc-800 px-3 py-2"
+        />
+
+        <button
+          onClick={handleAdd}
+          className="rounded bg-cyan-500 px-4 py-2 font-semibold text-black"
+        >
+          Ajouter
+        </button>
+      </div>
+
+      {error && <p className="mb-4 text-red-400">{error}</p>}
+
+      {activeQuery && (
+        <p className="mb-4 text-sm text-zinc-400">
+          {memories.length} résultat{memories.length > 1 ? "s" : ""} pour «{" "}
+          {activeQuery} »
+        </p>
+      )}
+
       {loading && <p>Chargement...</p>}
+
+      {!loading && memories.length === 0 && (
+        <p className="text-zinc-400">
+          {activeQuery
+            ? "Aucun souvenir ne correspond à la recherche."
+            : "Aucun souvenir enregistré."}
+        </p>
+      )}
 
       <div className="grid gap-4">
         {memories.map((memory) => (
