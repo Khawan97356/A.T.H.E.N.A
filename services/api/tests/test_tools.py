@@ -8,6 +8,9 @@ from app.services.tools.manager import ToolManager
 from app.services.tools.memory_tool import MemorySearchTool
 from app.services.tools.system import SystemTool
 
+from app.services.tools.permissions import PermissionManager
+from app.services.tools.base import PermissionLevel
+
 
 class SensitiveTool(BaseTool):
 
@@ -45,19 +48,19 @@ def test_sensitive_tool_denied():
     manager = ToolManager()
     manager.register(SensitiveTool())
 
-    result = manager.execute("sensitive_test")
-
-    assert result["success"] is False
-    assert result["error"] == "Permission refusée"
+    with pytest.raises(PermissionError):
+        manager.execute("sensitive_test")
 
 
 def test_sensitive_tool_allowed_when_approved():
     manager = ToolManager()
     manager.register(SensitiveTool())
 
-    result = manager.execute("sensitive_test", approved=True)
-
-    assert result["success"] is True
+    with pytest.raises(PermissionError):
+        manager.execute(
+            "sensitive_test",
+            approved=True,
+        )
 
 
 def test_describe_and_ollama_schemas_filter_permissions():
@@ -125,3 +128,34 @@ def test_docs_search_tool():
 
     with pytest.raises(ValueError):
         tool.execute(query="   ")
+
+def test_write_requires_approval():
+    permissions = PermissionManager()
+
+    assert permissions.is_allowed(
+        PermissionLevel.WRITE
+    ) is False
+
+
+def test_sensitive_requires_approval():
+    permissions = PermissionManager()
+
+    assert permissions.is_allowed(
+        PermissionLevel.SENSITIVE
+    ) is False
+
+
+def test_read_is_allowed():
+    permissions = PermissionManager()
+
+    assert permissions.is_allowed(
+        PermissionLevel.READ
+    ) is True
+
+
+def test_unknown_permission_is_denied():
+    permissions = PermissionManager()
+
+    assert permissions.is_allowed(
+        "unknown"
+    ) is False

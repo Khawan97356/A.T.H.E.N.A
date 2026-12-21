@@ -18,6 +18,6 @@ class PermissionManager:
             PermissionLevel.WRITE,
             PermissionLevel.SENSITIVE,
         ):
-            return approved
+            return approved is True
 
         return False

@@ -5,6 +5,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from app.services.tools.registry import tool_manager
+from app.services.tools.security import (
+    ALLOWED_DOCUMENT_EXTENSIONS,
+    get_allowed_apps,
+    get_allowed_dirs,
+)
+from app.repositories.actions import (
+    claim_pending_action,
+    create_pending_action,
+    finalize_pending_action,
+    get_pending_action,
+    list_action_logs,
+    list_pending_actions,
+    log_action,
+    reject_pending_action,
+)
 
 from app.services.agents.agent_manager import AgentManager
 from app.services.brain import ask_athena, remember
@@ -79,6 +94,16 @@ class UpdateStepRequest(BaseModel):
 class ToolExecuteRequest(BaseModel):
     arguments: dict = Field(default_factory=dict)
     approved: bool = False
+
+
+class ActionRequest(BaseModel):
+    tool_name: str = Field(min_length=1, max_length=100)
+    arguments: dict = Field(default_factory=dict)
+    reason: str = Field(default="", max_length=500)
+
+
+class ActionRejectRequest(BaseModel):
+    reason: str = Field(default="", max_length=500)
 
 
 @app.post("/plan")
@@ -353,6 +378,12 @@ def execute_tool_endpoint(name: str, request: ToolExecuteRequest):
             status_code=422,
             detail=str(error),
         ) from error
+    except PermissionError as error:
+        raise HTTPException(
+            status_code=403,
+            detail=str(error),
+        ) from error
+        
     except Exception:
         logger.warning("Outil %s indisponible", name, exc_info=True)
         raise HTTPException(
@@ -370,4 +401,178 @@ def execute_tool_endpoint(name: str, request: ToolExecuteRequest):
     return {
         "tool": name,
         "result": result,
+    }
+
+
+@app.get("/tools/config")
+def get_tools_config():
+    """Retourne les dossiers et applications autorisés (métadonnées uniquement)."""
+
+    return {
+        "allowed_dirs": [str(path) for path in get_allowed_dirs()],
+        "allowed_apps": sorted(get_allowed_apps().keys()),
+        "allowed_extensions": sorted(ALLOWED_DOCUMENT_EXTENSIONS),
+    }
+
+
+@app.get("/actions/pending")
+def list_actions_pending(
+    status: str | None = Query(default=None),
+    limit: int = Query(50, ge=1, le=200),
+):
+    """Liste les demandes d'actions en attente de validation (ou filtrées par statut)."""
+
+    if status is not None and status not in (
+        "pending",
+        "approved",
+        "rejected",
+        "executed",
+        "failed",
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Statut d'action invalide.",
+        )
+
+    return {
+        "actions": list_pending_actions(status=status, limit=limit),
+    }
+
+
+@app.post("/actions/request", status_code=201)
+def request_action_endpoint(request: ActionRequest):
+    """Enregistre une demande d'action en attente de validation utilisateur."""
+
+    tool = tool_manager.get(request.tool_name)
+    if tool is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Outil inconnu : {request.tool_name}",
+        )
+
+    pending = create_pending_action(
+        tool_name=request.tool_name,
+        permission=tool.permission.value,
+        arguments=request.arguments,
+        reason=request.reason,
+        source="api",
+    )
+    log_action(
+        tool_name=request.tool_name,
+        permission=tool.permission.value,
+        arguments=request.arguments,
+        approved=False,
+        status="pending",
+        source="api",
+        pending_action_id=pending["id"],
+    )
+    return pending
+
+
+@app.post("/actions/{action_id}/approve")
+def approve_action_endpoint(action_id: int):
+    """Valide une action en attente, l'exécute et journalise le résultat."""
+
+    claimed = claim_pending_action(action_id)
+    if claimed is None:
+        existing = get_pending_action(action_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Action introuvable.")
+        raise HTTPException(
+            status_code=409,
+            detail=f"Action déjà traitée (statut : {existing['status']}).",
+        )
+
+    tool_name = claimed["tool_name"]
+    arguments = claimed["arguments"] if isinstance(claimed["arguments"], dict) else {}
+
+    tool = tool_manager.get(tool_name)
+    if tool is None:
+        updated = finalize_pending_action(
+            action_id,
+            status="failed",
+            error=f"Outil inconnu : {tool_name}",
+        )
+        raise HTTPException(
+            status_code=404,
+            detail=f"Outil inconnu : {tool_name}",
+        )
+
+    try:
+        result = tool_manager.execute(
+            tool_name,
+            approved=True,
+            source="approved_action",
+            pending_action_id=action_id,
+            **arguments,
+        )
+    except Exception as error:
+        updated = finalize_pending_action(
+            action_id,
+            status="failed",
+            error=str(error),
+        )
+        return {
+            "action": updated,
+            "result": {"success": False, "error": str(error)},
+        }
+
+    final_status = "executed" if result.get("success", False) else "failed"
+    updated = finalize_pending_action(
+        action_id,
+        status=final_status,
+        result=result,
+        error=result.get("error") if final_status == "failed" else None,
+    )
+    return {
+        "action": updated,
+        "result": result,
+    }
+
+
+@app.post("/actions/{action_id}/reject")
+def reject_action_endpoint(
+    action_id: int,
+    request: ActionRejectRequest | None = None,
+):
+    """Refuse une action en attente et enregistre le refus dans l'audit."""
+
+    reason = request.reason if request is not None else ""
+    rejected = reject_pending_action(action_id, reason=reason)
+    if rejected is None:
+        existing = get_pending_action(action_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Action introuvable.")
+        raise HTTPException(
+            status_code=409,
+            detail=f"Action déjà traitée (statut : {existing['status']}).",
+        )
+
+    log_action(
+        tool_name=rejected["tool_name"],
+        permission=rejected["permission"],
+        arguments=rejected["arguments"],
+        approved=False,
+        status="rejected",
+        source="approved_action",
+        pending_action_id=action_id,
+        error=reason or "Refusée par l'utilisateur",
+    )
+    return {"action": rejected}
+
+
+@app.get("/actions/logs")
+def get_action_logs_endpoint(
+    limit: int = Query(50, ge=1, le=200),
+    tool_name: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+):
+    """Retourne l'historique d'audit des actions et outils exécutés."""
+
+    return {
+        "logs": list_action_logs(
+            limit=limit,
+            tool_name=tool_name,
+            status=status,
+        ),
     }

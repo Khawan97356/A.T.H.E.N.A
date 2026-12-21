@@ -279,6 +279,7 @@ def test_execute_sensitive_tool_denied(monkeypatch):
         "temp_sensitive",
         TempSensitiveTool(),
     )
+    monkeypatch.setattr(main_module.tool_manager, "audit_logger", None)
 
     denied = client.post(
         "/tools/temp_sensitive/execute",
@@ -290,5 +291,4 @@ def test_execute_sensitive_tool_denied(monkeypatch):
         "/tools/temp_sensitive/execute",
         json={"arguments": {}, "approved": True},
     )
-    assert allowed.status_code == 200
-    assert allowed.json()["result"]["success"] is True
+    assert allowed.status_code == 403

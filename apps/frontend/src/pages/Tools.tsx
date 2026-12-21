@@ -1,10 +1,17 @@
 import { useEffect, useState } from "react";
 
 import {
+  approveAction,
   executeTool,
+  getPendingActions,
   getTools,
+  getToolsConfig,
+  rejectAction,
+  requestAction,
+  type PendingAction,
   type ToolInfo,
   type ToolPermission,
+  type ToolsConfig,
 } from "../services/tools";
 
 const PERMISSION_STYLES: Record<ToolPermission, string> = {
@@ -19,21 +26,47 @@ const PERMISSION_LABELS: Record<ToolPermission, string> = {
   sensitive: "Sensible",
 };
 
+function formatDate(value: string | null) {
+  if (!value) return "Date inconnue";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("fr-FR", {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+}
+
 export default function Tools() {
   const [tools, setTools] = useState<ToolInfo[]>([]);
+  const [config, setConfig] = useState<ToolsConfig | null>(null);
+  const [pendingActions, setPendingActions] = useState<PendingAction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [runningTool, setRunningTool] = useState<string | null>(null);
+  const [decidingId, setDecidingId] = useState<number | null>(null);
   const [inputs, setInputs] = useState<Record<string, Record<string, string>>>({});
   const [results, setResults] = useState<Record<string, Record<string, unknown>>>({});
 
-  async function loadTools() {
+  async function loadAll() {
     setLoading(true);
     setError("");
 
     try {
       const data = await getTools();
       setTools(data.details);
+
+      const [configResult, pendingResult] = await Promise.allSettled([
+        getToolsConfig(),
+        getPendingActions("pending"),
+      ]);
+
+      if (configResult.status === "fulfilled") {
+        setConfig(configResult.value);
+      }
+      if (pendingResult.status === "fulfilled") {
+        setPendingActions(pendingResult.value.actions);
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -46,7 +79,7 @@ export default function Tools() {
   }
 
   useEffect(() => {
-    void loadTools();
+    void loadAll();
   }, []);
 
   function updateArg(toolName: string, param: string, value: string) {
@@ -59,37 +92,55 @@ export default function Tools() {
     }));
   }
 
+  function parseArguments(tool: ToolInfo): Record<string, unknown> {
+    const properties = tool.parameters.properties ?? {};
+    const rawArgs = inputs[tool.name] ?? {};
+    const args: Record<string, unknown> = {};
+
+    for (const [key, schema] of Object.entries(properties)) {
+      const value = rawArgs[key];
+      if (value === undefined || value === "") continue;
+
+      if (schema.type === "integer") {
+        args[key] = Number.parseInt(value, 10);
+      } else if (schema.type === "boolean") {
+        args[key] = value === "true";
+      } else if (schema.type === "array" || schema.type === "object") {
+        try {
+          args[key] = JSON.parse(value);
+        } catch {
+          throw new Error(`Le paramètre « ${key} » doit être du JSON valide.`);
+        }
+      } else {
+        args[key] = value;
+      }
+    }
+
+    return args;
+  }
+
   async function handleRun(tool: ToolInfo) {
     setRunningTool(tool.name);
     setError("");
+    setNotice("");
 
     try {
-      const properties = tool.parameters.properties ?? {};
-      const rawArgs = inputs[tool.name] ?? {};
-      const args: Record<string, unknown> = {};
+      const args = parseArguments(tool);
 
-      for (const [key, schema] of Object.entries(properties)) {
-        const value = rawArgs[key];
-        if (value === undefined || value === "") continue;
-
-        if (schema.type === "integer") {
-          args[key] = Number.parseInt(value, 10);
-        } else {
-          args[key] = value;
-        }
-      }
-
-      let approved = false;
       if (tool.permission !== "read") {
-        approved = window.confirm(
-          `Autoriser l'exécution de l'outil sensible « ${tool.name} » ?`
+        const created = await requestAction(
+          tool.name,
+          args,
+          `Demande manuelle depuis la page Outils`
         );
-        if (!approved) {
-          return;
-        }
+        setPendingActions((prev) => [created, ...prev]);
+        setNotice(
+          `Action #${created.id} (${tool.name}) ajoutée en attente de validation.`
+        );
+        return;
       }
 
-      const response = await executeTool(tool.name, args, approved);
+      const response = await executeTool(tool.name, args, false);
       setResults((prev) => ({
         ...prev,
         [tool.name]: response.result,
@@ -105,21 +156,69 @@ export default function Tools() {
     }
   }
 
+  async function handleApprove(action: PendingAction) {
+    setDecidingId(action.id);
+    setError("");
+    setNotice("");
+
+    try {
+      const response = await approveAction(action.id);
+      setPendingActions((prev) => prev.filter((item) => item.id !== action.id));
+      setResults((prev) => ({
+        ...prev,
+        [action.tool_name]: response.result,
+      }));
+      setNotice(
+        `Action #${action.id} (${action.tool_name}) ${
+          response.action.status === "executed" ? "exécutée" : "échouée"
+        }.`
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `Impossible d'approuver l'action #${action.id}.`
+      );
+    } finally {
+      setDecidingId(null);
+    }
+  }
+
+  async function handleReject(action: PendingAction) {
+    setDecidingId(action.id);
+    setError("");
+    setNotice("");
+
+    try {
+      await rejectAction(action.id, "Refusée depuis l'interface");
+      setPendingActions((prev) => prev.filter((item) => item.id !== action.id));
+      setNotice(`Action #${action.id} (${action.tool_name}) refusée.`);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `Impossible de refuser l'action #${action.id}.`
+      );
+    } finally {
+      setDecidingId(null);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 text-white">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-cyan-400">
-            Outils ATHENA
+            Outils &amp; Actions ATHENA
           </h1>
           <p className="mt-1 text-zinc-400">
-            Outils locaux enregistrés et contrôle des permissions
+            Outils locaux enregistrés, validation côté serveur et sécurité
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => void loadTools()}
+          onClick={() => void loadAll()}
           disabled={loading}
           className="rounded-lg bg-zinc-800 px-4 py-2 text-sm hover:bg-zinc-700 disabled:opacity-50"
         >
@@ -132,6 +231,103 @@ export default function Tools() {
           {error}
         </p>
       )}
+
+      {notice && (
+        <p className="rounded-lg border border-cyan-800 bg-cyan-950/60 p-4 text-cyan-200">
+          {notice}
+        </p>
+      )}
+
+      {config && (
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 text-xs text-zinc-300">
+          <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <p className="font-semibold text-zinc-200">Dossiers autorisés</p>
+              <p className="mt-1 font-mono text-zinc-400">
+                {config.allowed_dirs.join(" · ") || "Aucun"}
+              </p>
+            </div>
+            <div>
+              <p className="font-semibold text-zinc-200">
+                Applications autorisées
+              </p>
+              <p className="mt-1 font-mono text-zinc-400">
+                {config.allowed_apps.join(", ") || "Aucune"}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-amber-300">
+            Actions en attente de validation ({pendingActions.length})
+          </h2>
+        </div>
+
+        {pendingActions.length === 0 ? (
+          <p className="text-sm text-zinc-400">
+            Aucune action en attente. Les actions d&apos;écriture ou sensibles
+            proposées par le chat ou ce panneau apparaîtront ici.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {pendingActions.map((action) => (
+              <div
+                key={action.id}
+                className="rounded-xl border border-amber-900/60 bg-zinc-950 p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-sm font-semibold text-cyan-400">
+                        #{action.id} · {action.tool_name}
+                      </span>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-xs font-medium ${PERMISSION_STYLES[action.permission]}`}
+                      >
+                        {PERMISSION_LABELS[action.permission]}
+                      </span>
+                      <span className="text-xs text-zinc-500">
+                        {formatDate(action.created_at)} · source : {action.source}
+                      </span>
+                    </div>
+                    {action.reason && (
+                      <p className="mt-1 text-sm text-zinc-300">
+                        {action.reason}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleApprove(action)}
+                      disabled={decidingId === action.id}
+                      className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                    >
+                      Approuver et exécuter
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleReject(action)}
+                      disabled={decidingId === action.id}
+                      className="rounded-lg bg-red-900 px-3 py-1.5 text-xs font-semibold text-red-100 hover:bg-red-800 disabled:opacity-50"
+                    >
+                      Refuser
+                    </button>
+                  </div>
+                </div>
+
+                <pre className="mt-3 max-h-48 overflow-auto rounded-lg border border-zinc-800 bg-zinc-900 p-3 text-xs text-zinc-200">
+                  {JSON.stringify(action.arguments, null, 2)}
+                </pre>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {loading ? (
         <p className="text-zinc-400">Chargement...</p>
@@ -178,15 +374,42 @@ export default function Tools() {
                           {required.has(param) ? " *" : ""}
                           {schema.description ? ` — ${schema.description}` : ""}
                         </label>
-                        <input
-                          id={`${tool.name}-${param}`}
-                          type={schema.type === "integer" ? "number" : "text"}
-                          value={inputs[tool.name]?.[param] ?? ""}
-                          onChange={(event) =>
-                            updateArg(tool.name, param, event.target.value)
-                          }
-                          className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-cyan-500"
-                        />
+                        {schema.type === "boolean" ? (
+                          <select
+                            id={`${tool.name}-${param}`}
+                            value={inputs[tool.name]?.[param] ?? ""}
+                            onChange={(event) =>
+                              updateArg(tool.name, param, event.target.value)
+                            }
+                            className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-cyan-500"
+                          >
+                            <option value="">(défaut)</option>
+                            <option value="true">true</option>
+                            <option value="false">false</option>
+                          </select>
+                        ) : schema.type === "array" ||
+                          schema.type === "object" ? (
+                          <textarea
+                            id={`${tool.name}-${param}`}
+                            rows={3}
+                            placeholder='[{"action":"mkdir","destination":"notes"}]'
+                            value={inputs[tool.name]?.[param] ?? ""}
+                            onChange={(event) =>
+                              updateArg(tool.name, param, event.target.value)
+                            }
+                            className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs outline-none focus:border-cyan-500"
+                          />
+                        ) : (
+                          <input
+                            id={`${tool.name}-${param}`}
+                            type={schema.type === "integer" ? "number" : "text"}
+                            value={inputs[tool.name]?.[param] ?? ""}
+                            onChange={(event) =>
+                              updateArg(tool.name, param, event.target.value)
+                            }
+                            className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-cyan-500"
+                          />
+                        )}
                       </div>
                     ))}
                   </div>
@@ -199,7 +422,11 @@ export default function Tools() {
                     disabled={runningTool === tool.name}
                     className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-black hover:bg-cyan-400 disabled:opacity-50"
                   >
-                    {runningTool === tool.name ? "Exécution..." : "Exécuter"}
+                    {runningTool === tool.name
+                      ? "Envoi..."
+                      : tool.permission === "read"
+                        ? "Exécuter"
+                        : "Proposer pour validation"}
                   </button>
                 </div>
 
