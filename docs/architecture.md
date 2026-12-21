@@ -32,7 +32,7 @@
 | `database/connection.py` | Moteur SQLAlchemy créé depuis `DATABASE_URL` |
 | `security/identity.py` | Dataclass `AuthenticatedUser` et garde `require_authenticated_user()` |
 | `security/auth.py` | Authentification Bearer optionnelle via `ATHENA_API_TOKEN` (`secrets.compare_digest`), appliquée à toutes les routes sauf `/` et `/health` |
-| `services/main.py` | Routes FastAPI (`/chat`, `/chat/stream`, `/memories`, `/conversations`, `/sessions`, `/agents`, `/plans`, `/tools`, `/actions`, `/health`), modèles Pydantic, CORS |
+| `services/main.py` | Routes FastAPI (`/chat`, `/chat/stream`, `/memories`, `/conversations`, `/sessions`, `/agents`, `/plan`, `/plans`, `/tools`, `/actions`, `/health`), modèles Pydantic, CORS |
 | `services/brain.py` | `ask_athena()`, `ask_athena_stream()` (SSE) et `remember()` (extraction) |
 | `services/context.py` | `build_user_context()` : souvenirs structurés injectés dans le prompt |
 | `services/memory.py` | Requêtes SQL sur `conversations` et `memories`, consolidation des listes `technologies` / `interests` |
@@ -75,6 +75,12 @@
 
 Conséquence : un fait appris n'est disponible qu'au message suivant.
 
+## Panneau de plans
+
+- La page Plans envoie l'objectif à `POST /plan` : `planner_agent` génère les étapes sans les enregistrer.
+- Le panneau affiche les étapes numérotées. Le bouton « Enregistrer ce plan » appelle `POST /plans` avec `{goal, steps}` : les étapes fournies sont validées (non vides, 500 caractères max, 1 à 10 étapes) puis enregistrées sans rappeler Qwen.
+- Sans `steps`, `POST /plans` conserve l'ancien comportement (génération Qwen puis enregistrement).
+
 ## Extraction mémoire
 
 - Le modèle reçoit `MEMORY_SCHEMA` (objet JSON, clés imposées, `additionalProperties: false`).
@@ -87,16 +93,17 @@ Conséquence : un fait appris n'est disponible qu'au message suivant.
 
 | Fichier | Rôle |
 | --- | --- |
-| `src/app/router.tsx` | Routes : `/`, `/chat`, `/history`, `/memory`, `/agents`, `/tools`, `/settings` |
+| `src/app/router.tsx` | Routes : `/`, `/chat`, `/history`, `/memory`, `/agents`, `/plans`, `/tools`, `/settings` |
 | `src/layouts/MainLayout.tsx` | Barre latérale et zone de contenu |
 | `src/services/api.ts` | Client HTTP centralisé (`apiFetch`, jeton Bearer), streaming SSE `/chat/stream`, agents, santé, mémoire |
-| `src/services/plans.ts` | Appels `/plans` (plans persistés) |
+| `src/services/plans.ts` | Appels `/plans` (plans persistés, enregistrement direct d'étapes déjà générées) |
 | `src/services/tools.ts` | Appels `/tools`, `/tools/config`, `/tools/{name}/execute`, `/actions/*` |
 | `src/pages/Dashboard.tsx` | Affiche l'état réel des services via `/health` |
 | `src/pages/Chat.tsx` | Envoi d'un message en streaming SSE, affichage des outils sollicités, session en cours et bouton « Terminer la session » (résumé enregistré) |
 | `src/pages/History.tsx` | Sessions avec leur résumé (`/sessions`), historique des échanges (`/conversations`) et journal d'actions filtrable (`/actions/logs`) |
 | `src/pages/Memory.tsx` | Liste, recherche, ajout, modification, suppression des souvenirs |
 | `src/pages/Agents.tsx` | Liste réelle des agents (`/agents`), exécution directe (`/agents/{name}/run`) et gestion des plans persistés |
+| `src/pages/Plans.tsx` | Panneau de plans : lance `/plan`, affiche les étapes et permet de les enregistrer |
 | `src/pages/Tools.tsx` | Outils enregistrés, politique serveur active (`allow_write`, `sensitive_enabled`, `auth_enabled`), validation des actions en attente |
 | `src/pages/Settings.tsx` | Adresse de l'API, configuration du jeton Bearer local (`ATHENA_API_TOKEN`) et test de connexion |
 

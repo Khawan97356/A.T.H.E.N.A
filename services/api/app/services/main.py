@@ -100,6 +100,11 @@ class AgentRunRequest(BaseModel):
 
 class CreatePlanRequest(BaseModel):
     goal: str = Field(min_length=3, max_length=2000)
+    steps: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=10,
+    )
 
 
 class UpdateStepRequest(BaseModel):
@@ -342,9 +347,37 @@ def run_agent(name: str, request: AgentRunRequest):
 
 @app.post("/plans", status_code=201, dependencies=AUTH_DEPENDENCIES)
 def create_saved_plan(request: CreatePlanRequest):
-    """Génère un plan avec Qwen et l'enregistre."""
+    """Génère un plan avec Qwen (ou reprend ses étapes) et l'enregistre."""
 
-    result = agent_manager.make_plan(request.goal)
+    if request.steps is not None:
+        cleaned = [step.strip() for step in request.steps]
+
+        if any(not step for step in cleaned):
+            raise HTTPException(
+                status_code=422,
+                detail="Une étape du plan est vide.",
+            )
+
+        if any(len(step) > 500 for step in cleaned):
+            raise HTTPException(
+                status_code=422,
+                detail="Une étape du plan est trop longue.",
+            )
+
+        goal = request.goal.strip()
+
+        if len(goal) < 3:
+            raise HTTPException(
+                status_code=422,
+                detail="L'objectif est trop court.",
+            )
+
+        result = {
+            "goal": goal,
+            "steps": cleaned,
+        }
+    else:
+        result = agent_manager.make_plan(request.goal)
 
     plan_id = save_plan(
         goal=result["goal"],

@@ -31,6 +31,25 @@ export async function createSavedPlan(goal: string): Promise<SavedPlan> {
   return response.json();
 }
 
+export async function savePlanFromSteps(
+  goal: string,
+  steps: string[]
+): Promise<SavedPlan> {
+  const response = await apiFetch("/plans", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ goal, steps }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await readErrorDetail(response));
+  }
+
+  return response.json();
+}
+
 export async function getSavedPlans(): Promise<SavedPlan[]> {
   const response = await apiFetch("/plans");
 

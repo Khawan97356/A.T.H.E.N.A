@@ -6,7 +6,7 @@ Le dépôt contient deux applications :
 
 | Dossier | Contenu | Technologie |
 | --- | --- | --- |
-| `apps/frontend/` | Interface web (Dashboard, Chat, Historique, Mémoire, Agents, Paramètres) | React 19, TypeScript, Vite, TailwindCSS 4 |
+| `apps/frontend/` | Interface web (Dashboard, Chat, Historique, Mémoire, Agents, Plans, Paramètres) | React 19, TypeScript, Vite, TailwindCSS 4 |
 | `services/api/` | API : dialogue, mémoire, agents, santé | FastAPI, SQLAlchemy, PostgreSQL, Qdrant, Ollama |
 
 ## Fonctionnalités
@@ -17,6 +17,7 @@ Le dépôt contient deux applications :
 - **Historique & audit** : la page Historique affiche les sessions avec leur résumé de fin (`GET /sessions`), les échanges enregistrés (`GET /conversations`) et le journal d'actions filtrable par statut (`GET /actions/logs`). Le bouton « Terminer la session » du Chat enregistre un résumé de fin en base (`POST /sessions/{id}/end`).
 - **Outils & actions validées** : `ToolManager` expose les outils `read`, `write` et `sensitive`. Par défaut, `SENSITIVE` est toujours bloqué et `WRITE` reste désactivé (`allow_write=False`). `ATHENA_ALLOW_WRITE=true` active les écritures uniquement si les contrôles de démarrage passent (journal d'audit et table des approbations opérationnels, politique de permission cohérente). Une écriture exécutée passe toujours par la chaîne d'approbation (`/actions/*`) : l'exécution directe est refusée et journalisée.
 - **Agents** : `memory_agent`, `planner_agent`, `search_agent`, listables et exécutables par l'API et depuis la page Agents. `search_agent` cherche par mots-clés dans `docs/*.md` et `README.md` (dossier modifiable avec `ATHENA_DOCS_DIR`).
+- **Panneau de plans** : la page Plans lance `/plan` (`POST /plan`) depuis l'interface, affiche les étapes proposées et permet de les enregistrer sans les régénérer (`POST /plans` avec `steps`).
 - **Authentification locale optionnelle** : définir `ATHENA_API_TOKEN` active une vérification `Authorization: Bearer <token>` (en temps constant) sur toutes les routes API sauf `/` et `/health`.
 - **Santé** : `/health` vérifie la base, Ollama et Qdrant.
 
@@ -88,7 +89,7 @@ L'interface écoute sur `http://localhost:5173`. Elle appelle `http://localhost:
 | GET | `/agents` | Liste des agents |
 | POST | `/agents/{name}/run` | Exécuter un agent `{input}` |
 | POST | `/plan` | Demander un plan à `planner_agent` `{goal}` |
-| GET / POST | `/plans` | Lister ou créer et enregistrer un plan |
+| GET / POST | `/plans` | Lister, ou créer et enregistrer un plan (`steps` fournies = enregistrement direct sans Qwen) |
 | GET / DELETE | `/plans/{id}` | Lire ou supprimer un plan |
 | PATCH | `/plans/{id}/steps/{step_id}` | Cocher/décocher une étape |
 | GET | `/tools` | Liste et schémas des outils enregistrés |

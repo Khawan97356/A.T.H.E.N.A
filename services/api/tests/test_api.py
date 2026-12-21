@@ -64,6 +64,90 @@ def test_plan_vide_refuse():
     assert response.status_code == 422
 
 
+def test_create_plan_avec_etapes_sans_qwen(monkeypatch):
+    saved = {}
+
+    def fake_save_plan(goal, steps):
+        saved["goal"] = goal
+        saved["steps"] = steps
+        return 12
+
+    monkeypatch.setattr(main_module, "save_plan", fake_save_plan)
+    monkeypatch.setattr(
+        main_module,
+        "get_plan",
+        lambda plan_id: {
+            "id": plan_id,
+            "goal": saved["goal"],
+            "status": "active",
+            "created_at": None,
+            "steps": [
+                {
+                    "id": index + 1,
+                    "position": index + 1,
+                    "description": step,
+                    "completed": False,
+                }
+                for index, step in enumerate(saved["steps"])
+            ],
+        },
+    )
+
+    def boom(goal):
+        raise AssertionError("Qwen ne doit pas être appelé")
+
+    monkeypatch.setattr(main_module.agent_manager, "make_plan", boom)
+
+    response = client.post(
+        "/plans",
+        json={
+            "goal": "Apprendre Rust",
+            "steps": [" Installer rustup ", "Lire le Rust Book"],
+        },
+    )
+
+    assert response.status_code == 201
+    data = response.json()
+    assert data["id"] == 12
+    assert data["goal"] == "Apprendre Rust"
+    assert [step["description"] for step in data["steps"]] == [
+        "Installer rustup",
+        "Lire le Rust Book",
+    ]
+
+
+def test_create_plan_etape_vide_refusee():
+    response = client.post(
+        "/plans",
+        json={"goal": "Apprendre Rust", "steps": ["   "]},
+    )
+
+    assert response.status_code == 422
+
+
+def test_create_plan_sans_etapes_appelle_qwen(monkeypatch):
+    monkeypatch.setattr(
+        main_module.agent_manager,
+        "make_plan",
+        lambda goal: {"goal": goal, "steps": ["Étape A"]},
+    )
+    monkeypatch.setattr(
+        main_module,
+        "save_plan",
+        lambda goal, steps: 7,
+    )
+    monkeypatch.setattr(
+        main_module,
+        "get_plan",
+        lambda plan_id: {"id": plan_id, "goal": "Apprendre Rust"},
+    )
+
+    response = client.post("/plans", json={"goal": "Apprendre Rust"})
+
+    assert response.status_code == 201
+    assert response.json()["id"] == 7
+
+
 def test_run_agent_inconnu():
     response = client.post(
         "/agents/inconnu/run",

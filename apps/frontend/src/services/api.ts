@@ -267,7 +267,7 @@ export async function createPlan(goal: string): Promise<PlanResponse> {
 
   if (!response.ok) {
     throw new Error(
-      `Erreur lors de la génération du plan : ${response.status}`
+      `Erreur lors de la génération du plan : ${await readErrorDetail(response)}`
     );
   }
 

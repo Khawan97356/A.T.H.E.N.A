@@ -21,6 +21,7 @@ export default function MainLayout() {
           <Link to="/history">Historique</Link>
           <Link to="/memory">Memory</Link>
           <Link to="/agents">Agents</Link>
+          <Link to="/plans">Plans</Link>
           <Link to="/tools">Outils</Link>
           <Link to="/settings">Paramètres</Link>
         </nav>
