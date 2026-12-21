@@ -18,6 +18,7 @@ Le dépôt contient deux applications :
 - **Outils & actions validées** : `ToolManager` expose les outils `read`, `write` et `sensitive`. Par défaut, `SENSITIVE` est toujours bloqué et `WRITE` reste désactivé (`allow_write=False`). `ATHENA_ALLOW_WRITE=true` active les écritures uniquement si les contrôles de démarrage passent (journal d'audit et table des approbations opérationnels, politique de permission cohérente). Une écriture exécutée passe toujours par la chaîne d'approbation (`/actions/*`) : l'exécution directe est refusée et journalisée.
 - **Agents** : `memory_agent`, `planner_agent`, `search_agent`, listables et exécutables par l'API et depuis la page Agents. `search_agent` cherche par mots-clés dans `docs/*.md` et `README.md` (dossier modifiable avec `ATHENA_DOCS_DIR`).
 - **Panneau de plans** : la page Plans lance `/plan` (`POST /plan`) depuis l'interface, affiche les étapes proposées et permet de les enregistrer sans les régénérer (`POST /plans` avec `steps`).
+- **Recherche sémantique** : la page Mémoire affiche les souvenirs Qdrant les plus proches d'une question (`GET /memories/semantic?q=...`), avec leur score de proximité.
 - **Authentification locale optionnelle** : définir `ATHENA_API_TOKEN` active une vérification `Authorization: Bearer <token>` (en temps constant) sur toutes les routes API sauf `/` et `/health`.
 - **Santé** : `/health` vérifie la base, Ollama et Qdrant.
 
@@ -79,6 +80,7 @@ L'interface écoute sur `http://localhost:5173`. Elle appelle `http://localhost:
 | POST | `/chat/stream` | Réponse en streaming SSE (`tool`, `delta`, `done`) |
 | GET | `/memories?limit=30` | Liste des souvenirs |
 | GET | `/memories/search?q=...` | Recherche dans les clés et les valeurs |
+| GET | `/memories/semantic?q=...&limit=5` | Souvenirs Qdrant les plus proches d'une question, avec score |
 | POST | `/memories` | Ajouter un souvenir `{key, value}` |
 | PUT | `/memories/{key}` | Modifier un souvenir `{value}` |
 | DELETE | `/memories/{key}` | Supprimer un souvenir |

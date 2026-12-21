@@ -196,6 +196,17 @@ export function searchMemories(query: string) {
   );
 }
 
+export type SemanticMemoryItem = {
+  text: string;
+  score: number | null;
+};
+
+export function searchSemanticMemories(query: string, limit = 5) {
+  return request<{ memories: SemanticMemoryItem[] }>(
+    `/memories/semantic?q=${encodeURIComponent(query)}&limit=${limit}`
+  );
+}
+
 export function addMemory(key: string, value: string) {
   return request<{ success: boolean }>(
     "/memories",

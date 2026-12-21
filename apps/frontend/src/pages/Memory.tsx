@@ -5,9 +5,10 @@ import {
   deleteMemory,
   getMemories,
   searchMemories,
+  searchSemanticMemories,
   updateMemory,
 } from "../services/api";
-import type { MemoryItem } from "../services/api";
+import type { MemoryItem, SemanticMemoryItem } from "../services/api";
 
 export default function Memory() {
   const [memories, setMemories] = useState<MemoryItem[]>([]);
@@ -17,6 +18,13 @@ export default function Memory() {
   const [query, setQuery] = useState("");
   const [activeQuery, setActiveQuery] = useState("");
   const [error, setError] = useState("");
+  const [semanticQuery, setSemanticQuery] = useState("");
+  const [semanticResults, setSemanticResults] = useState<
+    SemanticMemoryItem[]
+  >([]);
+  const [semanticActiveQuery, setSemanticActiveQuery] = useState("");
+  const [semanticLoading, setSemanticLoading] = useState(false);
+  const [semanticError, setSemanticError] = useState("");
 
   useEffect(() => {
     loadMemories();
@@ -75,6 +83,33 @@ export default function Memory() {
   function clearSearch() {
     setQuery("");
     loadMemories();
+  }
+
+  async function handleSemanticSearch(event: FormEvent) {
+    event.preventDefault();
+
+    const term = semanticQuery.trim();
+
+    if (!term || semanticLoading) return;
+
+    setSemanticLoading(true);
+    setSemanticError("");
+
+    try {
+      const data = await searchSemanticMemories(term);
+      setSemanticResults(data.memories ?? []);
+      setSemanticActiveQuery(term);
+    } catch (err) {
+      setSemanticResults([]);
+      setSemanticActiveQuery("");
+      setSemanticError(
+        err instanceof Error
+          ? err.message
+          : "Recherche sémantique impossible."
+      );
+    } finally {
+      setSemanticLoading(false);
+    }
   }
 
   async function handleAdd() {
@@ -197,6 +232,75 @@ export default function Memory() {
       </div>
 
       {error && <p className="mb-4 text-red-400">{error}</p>}
+
+      <section className="mb-6 rounded-xl bg-zinc-900 p-4">
+        <h2 className="mb-1 text-lg font-semibold text-cyan-400">
+          Recherche sémantique (Qdrant)
+        </h2>
+
+        <p className="mb-3 text-sm text-zinc-400">
+          Affiche les souvenirs proches d'une question, par le sens.
+        </p>
+
+        <form onSubmit={handleSemanticSearch} className="flex flex-wrap gap-2">
+          <input
+            value={semanticQuery}
+            onChange={(e) => setSemanticQuery(e.target.value)}
+            placeholder="Poser une question (ex. mes projets...)"
+            maxLength={500}
+            aria-label="Question pour la recherche sémantique"
+            className="flex-1 rounded bg-zinc-800 px-3 py-2"
+          />
+
+          <button
+            type="submit"
+            disabled={semanticLoading || !semanticQuery.trim()}
+            className="rounded bg-cyan-500 px-4 py-2 font-semibold text-black disabled:opacity-50"
+          >
+            {semanticLoading ? "Recherche..." : "Rechercher"}
+          </button>
+        </form>
+
+        {semanticError && (
+          <p role="alert" className="mt-3 text-sm text-red-400">
+            {semanticError}
+          </p>
+        )}
+
+        {semanticActiveQuery && !semanticError && (
+          <div className="mt-3 space-y-2">
+            <p className="text-sm text-zinc-400">
+              {semanticResults.length} souvenir
+              {semanticResults.length > 1 ? "s" : ""} proche
+              {semanticResults.length > 1 ? "s" : ""} de «{" "}
+              {semanticActiveQuery} »
+            </p>
+
+            {semanticResults.length === 0 ? (
+              <p className="text-zinc-500">
+                Aucun souvenir sémantique pour le moment.
+              </p>
+            ) : (
+              semanticResults.map((item, index) => (
+                <div
+                  key={`${index}-${item.text}`}
+                  className="rounded-xl border border-zinc-800 bg-zinc-950 p-3"
+                >
+                  <p className="whitespace-pre-wrap text-sm text-zinc-200">
+                    {item.text}
+                  </p>
+
+                  {typeof item.score === "number" && (
+                    <p className="mt-1 text-xs text-cyan-400">
+                      Proximité : {Math.round(item.score * 100)}%
+                    </p>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </section>
 
       {activeQuery && (
         <p className="mb-4 text-sm text-zinc-400">

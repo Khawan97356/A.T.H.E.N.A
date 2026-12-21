@@ -32,13 +32,13 @@
 | `database/connection.py` | Moteur SQLAlchemy créé depuis `DATABASE_URL` |
 | `security/identity.py` | Dataclass `AuthenticatedUser` et garde `require_authenticated_user()` |
 | `security/auth.py` | Authentification Bearer optionnelle via `ATHENA_API_TOKEN` (`secrets.compare_digest`), appliquée à toutes les routes sauf `/` et `/health` |
-| `services/main.py` | Routes FastAPI (`/chat`, `/chat/stream`, `/memories`, `/conversations`, `/sessions`, `/agents`, `/plan`, `/plans`, `/tools`, `/actions`, `/health`), modèles Pydantic, CORS |
+| `services/main.py` | Routes FastAPI (`/chat`, `/chat/stream`, `/memories` (dont `/memories/semantic`), `/conversations`, `/sessions`, `/agents`, `/plan`, `/plans`, `/tools`, `/actions`, `/health`), modèles Pydantic, CORS |
 | `services/brain.py` | `ask_athena()`, `ask_athena_stream()` (SSE) et `remember()` (extraction) |
 | `services/context.py` | `build_user_context()` : souvenirs structurés injectés dans le prompt |
 | `services/memory.py` | Requêtes SQL sur `conversations` et `memories`, consolidation des listes `technologies` / `interests` |
 | `services/sessions.py` | Sessions de conversation : création/mise à jour à chaque échange (`touch_session`), liste et détail, résumé déterministe de fin de session (`end_session`, `build_session_summary`) |
 | `services/extraction/memory_extractor.py` | Appel Ollama avec schéma JSON strict, validation Pydantic, liste blanche `MEMORY_KEYS` |
-| `services/vector_store.py` | Embeddings `nomic-embed-text`, écriture et recherche Qdrant |
+| `services/vector_store.py` | Embeddings `nomic-embed-text`, écriture et recherche Qdrant (`search_memories`, `search_memories_scored` avec score, `get_semantic_context`) |
 | `services/health.py` | `check_database()`, `check_ollama()`, `check_qdrant()` |
 | `services/agents/base.py` | Contrat `BaseAgent` : `name`, `description`, `execute()`, `describe()` |
 | `services/agents/agent_manager.py` | Registre des agents : `list_agents()`, `get()`, `make_plan()`, `gather_context()` |
@@ -81,6 +81,12 @@ Conséquence : un fait appris n'est disponible qu'au message suivant.
 - Le panneau affiche les étapes numérotées. Le bouton « Enregistrer ce plan » appelle `POST /plans` avec `{goal, steps}` : les étapes fournies sont validées (non vides, 500 caractères max, 1 à 10 étapes) puis enregistrées sans rappeler Qwen.
 - Sans `steps`, `POST /plans` conserve l'ancien comportement (génération Qwen puis enregistrement).
 
+## Recherche sémantique dans l'interface
+
+- La page Mémoire contient un bloc « Recherche sémantique (Qdrant) » : l'utilisateur pose une question, le front appelle `GET /memories/semantic?q=...&limit=5`.
+- L'API calcule l'embedding (`nomic-embed-text`), interroge Qdrant (`search_memories_scored`) et renvoie `{"memories": [{"text", "score"}]}`.
+- Si Qdrant ou Ollama échoue, l'API répond `503` avec un message clair ; le reste de la page Mémoire continue de fonctionner.
+
 ## Extraction mémoire
 
 - Le modèle reçoit `MEMORY_SCHEMA` (objet JSON, clés imposées, `additionalProperties: false`).
@@ -101,7 +107,7 @@ Conséquence : un fait appris n'est disponible qu'au message suivant.
 | `src/pages/Dashboard.tsx` | Affiche l'état réel des services via `/health` |
 | `src/pages/Chat.tsx` | Envoi d'un message en streaming SSE, affichage des outils sollicités, session en cours et bouton « Terminer la session » (résumé enregistré) |
 | `src/pages/History.tsx` | Sessions avec leur résumé (`/sessions`), historique des échanges (`/conversations`) et journal d'actions filtrable (`/actions/logs`) |
-| `src/pages/Memory.tsx` | Liste, recherche, ajout, modification, suppression des souvenirs |
+| `src/pages/Memory.tsx` | Liste, recherche par mots-clés, recherche sémantique Qdrant (avec score), ajout, modification, suppression des souvenirs |
 | `src/pages/Agents.tsx` | Liste réelle des agents (`/agents`), exécution directe (`/agents/{name}/run`) et gestion des plans persistés |
 | `src/pages/Plans.tsx` | Panneau de plans : lance `/plan`, affiche les étapes et permet de les enregistrer |
 | `src/pages/Tools.tsx` | Outils enregistrés, politique serveur active (`allow_write`, `sensitive_enabled`, `auth_enabled`), validation des actions en attente |

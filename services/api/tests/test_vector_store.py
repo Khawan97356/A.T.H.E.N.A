@@ -113,6 +113,39 @@ def test_search_memories(monkeypatch, sample_vector):
     )
 
 
+def test_search_memories_scored(monkeypatch, sample_vector):
+
+    fake_client = MagicMock()
+
+    fake_client.query_points.return_value = SimpleNamespace(
+        points=[
+            SimpleNamespace(
+                payload={"text": "Khawan developpe ATHENA."},
+                score=0.82,
+            ),
+            SimpleNamespace(
+                payload={"text": "Khawan utilise React."},
+                score=0.41,
+            ),
+        ]
+    )
+
+    monkeypatch.setattr(vector_store, "client", fake_client)
+    monkeypatch.setattr(vector_store, "embed_text", lambda text: sample_vector)
+
+    results = vector_store.search_memories_scored("mes projets", limit=2)
+
+    assert results == [
+        {"text": "Khawan developpe ATHENA.", "score": 0.82},
+        {"text": "Khawan utilise React.", "score": 0.41},
+    ]
+    fake_client.query_points.assert_called_once_with(
+        collection_name="athena_memories",
+        query=sample_vector,
+        limit=2,
+    )
+
+
 def test_get_semantic_context(monkeypatch):
 
     monkeypatch.setattr(

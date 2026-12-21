@@ -22,6 +22,7 @@
 - Tests unitaires sans base ni Ollama, tests d'intégration séparés, CI GitHub Actions (`python -m app.migrations.run`).
 - Historique par session : chaque session de conversation (`conversation_sessions`, `007_conversation_sessions.sql`) regroupe ses échanges et conserve un résumé de fin en base (`POST /sessions/{id}/end`, `GET /sessions`, `GET /sessions/{id}`). Le Chat envoie un identifiant de session et propose « Terminer la session » ; la page Historique affiche les sessions et leur résumé.
 - Panneau de plans : la page Plans lance `/plan` depuis l'interface, affiche les étapes et permet de les enregistrer (`POST /plans` accepte des `steps` déjà générées, sans rappeler Qwen).
+- Recherche sémantique dans l'interface : la page Mémoire interroge `GET /memories/semantic` (Qdrant) et affiche les souvenirs proches d'une question avec leur score de proximité.
 
 ## Prochaines étapes
 
@@ -32,7 +33,7 @@
 ### Moyen terme
 
 6. ~~**Panneau de plans** : lancer `/plan` depuis l'interface et afficher les étapes.~~ (fait)
-7. **Recherche sémantique dans l'interface** : afficher les souvenirs Qdrant proches d'une question.
+7. ~~**Recherche sémantique dans l'interface** : afficher les souvenirs Qdrant proches d'une question.~~ (fait)
 8. **Recherche web dans `search_agent`** : ajouter une source externe, activable par variable d'environnement.
 
 ### Long terme

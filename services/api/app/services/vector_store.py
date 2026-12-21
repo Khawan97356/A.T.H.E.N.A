@@ -53,12 +53,12 @@ def store_memory(text: str) -> None:
     )
 
 
-def search_memories(
+def search_memories_scored(
     query: str,
     limit: int = 5,
-) -> list[str]:
+) -> list[dict]:
     """
-    Recherche des souvenirs similaires.
+    Recherche des souvenirs similaires avec leur score de proximité.
     """
 
     vector = embed_text(query)
@@ -70,8 +70,25 @@ def search_memories(
     )
 
     return [
-        point.payload["text"]
+        {
+            "text": point.payload["text"],
+            "score": getattr(point, "score", None),
+        }
         for point in results.points
+    ]
+
+
+def search_memories(
+    query: str,
+    limit: int = 5,
+) -> list[str]:
+    """
+    Recherche des souvenirs similaires.
+    """
+
+    return [
+        item["text"]
+        for item in search_memories_scored(query, limit=limit)
     ]
 
 

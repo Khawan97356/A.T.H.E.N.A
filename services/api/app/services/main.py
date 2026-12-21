@@ -36,6 +36,9 @@ from app.services.memory import (
     search_memories,
     update_memory,
 )
+from app.services.vector_store import (
+    search_memories_scored as search_semantic_memories,
+)
 from app.services.sessions import (
     SESSION_KEY_PATTERN,
     end_session,
@@ -199,6 +202,27 @@ def search_memories_endpoint(
             {"key": key, "value": value}
             for key, value in rows
         ],
+    }
+
+
+@app.get("/memories/semantic", dependencies=AUTH_DEPENDENCIES)
+def semantic_memories_endpoint(
+    q: str = Query(min_length=1, max_length=500),
+    limit: int = Query(5, ge=1, le=20),
+):
+    """Retourne les souvenirs Qdrant les plus proches d'une question."""
+
+    try:
+        results = search_semantic_memories(q, limit=limit)
+    except Exception:
+        logger.warning("Recherche Qdrant indisponible", exc_info=True)
+        raise HTTPException(
+            status_code=503,
+            detail="Recherche sémantique indisponible (Qdrant ou Ollama).",
+        ) from None
+
+    return {
+        "memories": results,
     }
 
 

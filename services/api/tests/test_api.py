@@ -256,6 +256,40 @@ def test_search_memories(monkeypatch):
     ]
 
 
+def test_search_semantic_memories(monkeypatch):
+    monkeypatch.setattr(
+        main_module,
+        "search_semantic_memories",
+        lambda query, limit: [
+            {"text": "Khawan développe ATHENA.", "score": 0.82},
+        ],
+    )
+
+    response = client.get("/memories/semantic?q=mes+projets&limit=3")
+
+    assert response.status_code == 200
+    assert response.json()["memories"] == [
+        {"text": "Khawan développe ATHENA.", "score": 0.82},
+    ]
+
+
+def test_search_semantic_memories_indisponible(monkeypatch):
+    def boom(query, limit):
+        raise RuntimeError("Qdrant éteint")
+
+    monkeypatch.setattr(main_module, "search_semantic_memories", boom)
+
+    response = client.get("/memories/semantic?q=mes+projets")
+
+    assert response.status_code == 503
+
+
+def test_search_semantic_memories_question_vide():
+    response = client.get("/memories/semantic?q=")
+
+    assert response.status_code == 422
+
+
 def test_run_search_agent():
     response = client.post(
         "/agents/search_agent/run",
