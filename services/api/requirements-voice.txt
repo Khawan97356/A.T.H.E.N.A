@@ -1,0 +1,5 @@
+# Dépendances optionnelles pour l'interaction vocale locale (étape 10).
+# Installation : pip install -r requirements-voice.txt
+# Sous Linux, la synthèse pyttsx3 a aussi besoin du paquet système espeak-ng.
+faster-whisper
+pyttsx3

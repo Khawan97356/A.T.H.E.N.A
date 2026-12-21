@@ -25,6 +25,7 @@
 - Recherche sémantique dans l'interface : la page Mémoire interroge `GET /memories/semantic` (Qdrant) et affiche les souvenirs proches d'une question avec leur score de proximité.
 - Recherche web dans `search_agent` : si `ATHENA_WEB_SEARCH_ENABLED=true`, l'agent ajoute des résultats DuckDuckGo (source `web`, avec `url`) aux résultats locaux ; délai réglable avec `ATHENA_WEB_SEARCH_TIMEOUT`. Une panne web est tolérée.
 - Contrôle du PC : outil `run_command` (niveau écriture) limité à une liste blanche de commandes (`ATHENA_ALLOWED_COMMANDS`, vide par défaut) et aux dossiers autorisés (`ATHENA_ALLOWED_DIRS`), sans shell, avec délai maximal (`ATHENA_COMMAND_TIMEOUT`) et sortie tronquée. Il exige l'activation des écritures et la chaîne d'approbation.
+- Interaction vocale locale : si `ATHENA_VOICE_ENABLED=true`, le Chat permet de dicter (`POST /voice/transcribe`, `faster-whisper`) et de lire la réponse à voix haute (`POST /voice/speak`, `pyttsx3`) ; état via `GET /voice/status`. Dépendances optionnelles dans `requirements-voice.txt`.
 
 ## Prochaines étapes
 
@@ -41,7 +42,7 @@
 ### Long terme
 
 9. ~~**Contrôle du PC** derrière une liste blanche de commandes et de dossiers.~~ (fait)
-10. **Interaction vocale** : reconnaissance et synthèse locales.
+10. ~~**Interaction vocale** : reconnaissance et synthèse locales.~~ (fait)
 11. **Vision locale** : lecture d'une capture d'écran par un modèle Ollama dédié.
 12. **Automatisations** : tâches planifiées avec journal d'exécution.
 

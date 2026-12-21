@@ -32,7 +32,7 @@
 | `database/connection.py` | Moteur SQLAlchemy créé depuis `DATABASE_URL` |
 | `security/identity.py` | Dataclass `AuthenticatedUser` et garde `require_authenticated_user()` |
 | `security/auth.py` | Authentification Bearer optionnelle via `ATHENA_API_TOKEN` (`secrets.compare_digest`), appliquée à toutes les routes sauf `/` et `/health` |
-| `services/main.py` | Routes FastAPI (`/chat`, `/chat/stream`, `/memories` (dont `/memories/semantic`), `/conversations`, `/sessions`, `/agents`, `/plan`, `/plans`, `/tools`, `/actions`, `/health`), modèles Pydantic, CORS |
+| `services/main.py` | Routes FastAPI (`/chat`, `/chat/stream`, `/memories` (dont `/memories/semantic`), `/conversations`, `/sessions`, `/agents`, `/plan`, `/plans`, `/tools`, `/actions`, `/voice`, `/health`), modèles Pydantic, CORS |
 | `services/brain.py` | `ask_athena()`, `ask_athena_stream()` (SSE) et `remember()` (extraction) |
 | `services/context.py` | `build_user_context()` : souvenirs structurés injectés dans le prompt |
 | `services/memory.py` | Requêtes SQL sur `conversations` et `memories`, consolidation des listes `technologies` / `interests` |
@@ -40,6 +40,7 @@
 | `services/extraction/memory_extractor.py` | Appel Ollama avec schéma JSON strict, validation Pydantic, liste blanche `MEMORY_KEYS` |
 | `services/vector_store.py` | Embeddings `nomic-embed-text`, écriture et recherche Qdrant (`search_memories`, `search_memories_scored` avec score, `get_semantic_context`) |
 | `services/health.py` | `check_database()`, `check_ollama()`, `check_qdrant()` |
+| `services/voice.py` | Voix locale : `get_voice_status()`, `transcribe_audio()` (`faster-whisper`), `synthesize_speech()` (`pyttsx3`), activée par `ATHENA_VOICE_ENABLED=true` |
 | `services/agents/base.py` | Contrat `BaseAgent` : `name`, `description`, `execute()`, `describe()` |
 | `services/agents/agent_manager.py` | Registre des agents : `list_agents()`, `get()`, `make_plan()`, `gather_context()` |
 | `services/agents/*_agent.py` | `memory_agent` (mémoire filtrée), `planner_agent` (plan via Qwen), `search_agent` (recherche dans `docs/*.md` et `README.md`, plus DuckDuckGo si `ATHENA_WEB_SEARCH_ENABLED=true`) |
@@ -75,6 +76,13 @@
 
 Conséquence : un fait appris n'est disponible qu'au message suivant.
 
+## Voix locale
+
+- `ATHENA_VOICE_ENABLED=true` active le bloc vocal du Chat et les routes `GET /voice/status`, `POST /voice/transcribe` (fichier audio, 10 Mo max) et `POST /voice/speak` (texte, 2000 caractères max, réponse `audio/wav`).
+- Reconnaissance : `faster-whisper` sur CPU (`int8`), modèle chargé une seule fois (`ATHENA_WHISPER_MODEL`, `base` par défaut), langue `ATHENA_VOICE_LANGUAGE` (`fr`).
+- Synthèse : `pyttsx3` (voix système ; `espeak-ng` sous Linux), vitesse `ATHENA_VOICE_RATE`.
+- Ces moteurs sont optionnels (`requirements-voice.txt`) : s'ils manquent, `/voice/status` l'indique et les routes répondent `503` avec un message clair.
+
 ## Panneau de plans
 
 - La page Plans envoie l'objectif à `POST /plan` : `planner_agent` génère les étapes sans les enregistrer.
@@ -105,7 +113,7 @@ Conséquence : un fait appris n'est disponible qu'au message suivant.
 | `src/services/plans.ts` | Appels `/plans` (plans persistés, enregistrement direct d'étapes déjà générées) |
 | `src/services/tools.ts` | Appels `/tools`, `/tools/config`, `/tools/{name}/execute`, `/actions/*` |
 | `src/pages/Dashboard.tsx` | Affiche l'état réel des services via `/health` |
-| `src/pages/Chat.tsx` | Envoi d'un message en streaming SSE, affichage des outils sollicités, session en cours et bouton « Terminer la session » (résumé enregistré) |
+| `src/pages/Chat.tsx` | Envoi d'un message en streaming SSE, affichage des outils sollicités, session en cours et bouton « Terminer la session » (résumé enregistré), dictée micro et lecture vocale de la réponse si la voix est activée |
 | `src/pages/History.tsx` | Sessions avec leur résumé (`/sessions`), historique des échanges (`/conversations`) et journal d'actions filtrable (`/actions/logs`) |
 | `src/pages/Memory.tsx` | Liste, recherche par mots-clés, recherche sémantique Qdrant (avec score), ajout, modification, suppression des souvenirs |
 | `src/pages/Agents.tsx` | Liste réelle des agents (`/agents`), exécution directe (`/agents/{name}/run`) et gestion des plans persistés |
@@ -123,4 +131,5 @@ Voir `.env.example` à la racine. `services/api` charge le fichier avec `python-
 - Les actions `SENSITIVE` restent toujours désactivées et `WRITE` est désactivé par défaut (`allow_write=False`). L'activation par `ATHENA_ALLOW_WRITE=true` exige des contrôles de démarrage réussis ; une écriture ne s'exécute que via la chaîne d'approbation.
 - Le contrôle du PC passe par l'outil `run_command` : liste blanche de commandes (`ATHENA_ALLOWED_COMMANDS`, vide par défaut), dossier de travail dans `ATHENA_ALLOWED_DIRS`, sans shell, délai borné (`ATHENA_COMMAND_TIMEOUT`), sortie tronquée (20 000 caractères) et chaîne d'approbation obligatoire (niveau écriture).
 - `search_agent` interroge DuckDuckGo (sans clé API) seulement si `ATHENA_WEB_SEARCH_ENABLED=true` ; une panne réseau est tolérée et les résultats locaux restent renvoyés.
+- La voix locale dépend de paquets optionnels et d'un modèle Whisper téléchargé ; la vision n'est pas encore implémentée.
 - Les tests d'intégration écrivent dans la vraie base ; la CI les lance avec PostgreSQL, Qdrant et un faux serveur Ollama (`services/api/scripts/fake_ollama.py`).

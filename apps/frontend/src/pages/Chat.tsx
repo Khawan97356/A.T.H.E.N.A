@@ -1,5 +1,12 @@
-import { useState } from "react";
-import { endSession, streamMessage } from "../services/api";
+import { useEffect, useRef, useState } from "react";
+import {
+  endSession,
+  getVoiceStatus,
+  speakText,
+  streamMessage,
+  transcribeAudio,
+  type VoiceStatus,
+} from "../services/api";
 
 type ToolCallNotice = {
   tool: string;
@@ -22,6 +29,125 @@ export default function Chat() {
   const [sessionId, setSessionId] = useState(() => newSessionId());
   const [exchangeCount, setExchangeCount] = useState(0);
   const [sessionSummary, setSessionSummary] = useState("");
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [speakReply, setSpeakReply] = useState(false);
+  const [voiceError, setVoiceError] = useState("");
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    getVoiceStatus()
+      .then((status) => {
+        if (cancelled) return;
+        setVoiceStatus(status);
+        setSpeakReply(status.enabled && status.synthesis.available);
+      })
+      .catch(() => {
+        if (!cancelled) setVoiceStatus(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function playSpeech(text: string) {
+    try {
+      const blob = await speakText(text);
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+    } catch (err) {
+      setVoiceError(
+        err instanceof Error ? err.message : "Lecture vocale impossible."
+      );
+    }
+  }
+
+  async function transcribeRecording(blob: Blob, filename: string) {
+    setTranscribing(true);
+    setVoiceError("");
+
+    try {
+      const result = await transcribeAudio(blob, filename);
+      const text = result.text.trim();
+
+      if (text) {
+        setMessage((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
+      } else {
+        setVoiceError("Aucune parole reconnue.");
+      }
+    } catch (err) {
+      setVoiceError(
+        err instanceof Error ? err.message : "Transcription impossible."
+      );
+    } finally {
+      setTranscribing(false);
+    }
+  }
+
+  async function handleToggleRecording() {
+    if (recording) {
+      recorderRef.current?.stop();
+      return;
+    }
+
+    if (transcribing) return;
+
+    if (!voiceStatus?.recognition.available) {
+      setVoiceError("Reconnaissance vocale indisponible sur ce serveur.");
+      return;
+    }
+
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia
+    ) {
+      setVoiceError("Micro indisponible dans ce navigateur.");
+      return;
+    }
+
+    setVoiceError("");
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      chunksRef.current = [];
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunksRef.current.push(event.data);
+      };
+
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        const type = recorder.mimeType || "audio/webm";
+        const blob = new Blob(chunksRef.current, { type });
+        chunksRef.current = [];
+        setRecording(false);
+
+        const ext = type.includes("ogg")
+          ? "ogg"
+          : type.includes("mp4")
+            ? "m4a"
+            : type.includes("wav")
+              ? "wav"
+              : "webm";
+        void transcribeRecording(blob, `voix.${ext}`);
+      };
+
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+    } catch {
+      setVoiceError("Accès au micro refusé ou impossible.");
+      setRecording(false);
+    }
+  }
 
   const handleSend = async () => {
     const trimmed = message.trim();
@@ -34,7 +160,7 @@ export default function Chat() {
     setSessionSummary("");
 
     try {
-      await streamMessage(
+      const fullResponse = await streamMessage(
         trimmed,
         (event) => {
           if (event.type === "delta") {
@@ -51,6 +177,10 @@ export default function Chat() {
         sessionId
       );
       setExchangeCount((prev) => prev + 1);
+
+      if (speakReply && voiceStatus?.synthesis.available && fullResponse.trim()) {
+        void playSpeech(fullResponse);
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -122,6 +252,54 @@ export default function Chat() {
           Session en cours : {exchangeCount} échange{exchangeCount > 1 ? "s" : ""}
         </span>
       </div>
+
+      {voiceStatus?.enabled && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900/70 p-3 text-sm">
+          {voiceStatus.recognition.available && (
+            <button
+              type="button"
+              onClick={() => void handleToggleRecording()}
+              disabled={transcribing}
+              className={
+                recording
+                  ? "rounded-lg bg-red-600 px-4 py-2 font-semibold text-white hover:bg-red-500 disabled:opacity-50"
+                  : "rounded-lg bg-zinc-800 px-4 py-2 text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+              }
+            >
+              {recording
+                ? "Arrêter la dictée"
+                : transcribing
+                  ? "Transcription..."
+                  : "Parler"}
+            </button>
+          )}
+
+          {voiceStatus.synthesis.available && (
+            <label className="flex items-center gap-2 text-zinc-300">
+              <input
+                type="checkbox"
+                checked={speakReply}
+                onChange={(event) => setSpeakReply(event.target.checked)}
+                className="h-4 w-4 accent-cyan-500"
+              />
+              Lire la réponse à voix haute
+            </label>
+          )}
+
+          {!voiceStatus.recognition.available &&
+            !voiceStatus.synthesis.available && (
+              <span className="text-zinc-400">
+                Moteurs vocaux locaux non installés.
+              </span>
+            )}
+        </div>
+      )}
+
+      {voiceError && (
+        <p role="alert" className="text-sm text-amber-300">
+          {voiceError}
+        </p>
+      )}
 
       {sessionSummary && (
         <div className="rounded-lg border border-cyan-800 bg-cyan-950/40 p-3 text-sm">

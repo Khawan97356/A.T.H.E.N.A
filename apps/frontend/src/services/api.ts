@@ -265,6 +265,56 @@ export function getHealth() {
   return request<Health>("/health");
 }
 
+export type VoiceStatus = {
+  enabled: boolean;
+  recognition: {
+    available: boolean;
+    model: string;
+  };
+  synthesis: {
+    available: boolean;
+    rate: number;
+    language: string;
+  };
+};
+
+export function getVoiceStatus() {
+  return request<VoiceStatus>("/voice/status");
+}
+
+export async function transcribeAudio(blob: Blob, filename = "voix.webm") {
+  const form = new FormData();
+  form.append("file", blob, filename);
+
+  const response = await apiFetch("/voice/transcribe", {
+    method: "POST",
+    body: form,
+  });
+
+  if (!response.ok) {
+    throw new Error(await readErrorDetail(response));
+  }
+
+  return response.json() as Promise<{
+    text: string;
+    language?: string | null;
+    duration?: number | null;
+  }>;
+}
+
+export async function speakText(text: string): Promise<Blob> {
+  const response = await apiFetch(
+    "/voice/speak",
+    json({ method: "POST", body: { text } })
+  );
+
+  if (!response.ok) {
+    throw new Error(await readErrorDetail(response));
+  }
+
+  return response.blob();
+}
+
 export type PlanResponse = {
   goal: string;
   steps: string[];

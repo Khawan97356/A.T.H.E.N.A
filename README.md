@@ -21,6 +21,7 @@ Le dépôt contient deux applications :
 - **Panneau de plans** : la page Plans lance `/plan` (`POST /plan`) depuis l'interface, affiche les étapes proposées et permet de les enregistrer sans les régénérer (`POST /plans` avec `steps`).
 - **Recherche sémantique** : la page Mémoire affiche les souvenirs Qdrant les plus proches d'une question (`GET /memories/semantic?q=...`), avec leur score de proximité.
 - **Authentification locale optionnelle** : définir `ATHENA_API_TOKEN` active une vérification `Authorization: Bearer <token>` (en temps constant) sur toutes les routes API sauf `/` et `/health`.
+- **Voix locale** : si `ATHENA_VOICE_ENABLED=true`, le Chat propose « Parler » (enregistrement du micro, transcription locale par `faster-whisper` via `POST /voice/transcribe`) et « Lire la réponse à voix haute » (synthèse locale `pyttsx3` via `POST /voice/speak`). État exposé par `GET /voice/status`. Dépendances optionnelles : `pip install -r services/api/requirements-voice.txt` (et `espeak-ng` sous Linux).
 - **Santé** : `/health` vérifie la base, Ollama et Qdrant.
 
 ## Prérequis
@@ -103,6 +104,9 @@ L'interface écoute sur `http://localhost:5173`. Elle appelle `http://localhost:
 | POST | `/actions/{id}/approve` | Valider et tenter l'exécution d'une action |
 | POST | `/actions/{id}/reject` | Refuser une action en attente |
 | GET | `/actions/logs` | Journal d'audit des outils et actions (filtrable par `tool_name` / `status`) |
+| GET | `/voice/status` | État de la voix locale (activée, reconnaissance et synthèse disponibles) |
+| POST | `/voice/transcribe` | Transcrit un fichier audio envoyé (`multipart` champ `file`) en texte local |
+| POST | `/voice/speak` | Lit un texte `{text}` avec la synthèse locale et renvoie un WAV |
 
 ## Variables d'environnement
 
@@ -129,6 +133,11 @@ Voir [`.env.example`](.env.example) :
 | `ATHENA_COMMAND_TIMEOUT` | `10` | Délai maximal d'une commande autorisée (1 à 60 secondes) |
 | `ATHENA_API_TOKEN` | — (désactivé) | Jeton Bearer optionnel protégeant l'API (sauf `/` et `/health`) |
 | `ATHENA_ALLOW_WRITE` | `false` | Demande l'activation des outils d'écriture ; effective seulement si les contrôles d'audit et d'approbation passent au démarrage |
+| `ATHENA_VOICE_ENABLED` | `false` | Active l'interaction vocale locale (endpoints `/voice/*` et boutons du Chat) |
+| `ATHENA_WHISPER_MODEL` | `base` | Modèle `faster-whisper` pour la reconnaissance vocale |
+| `ATHENA_VOICE_LANGUAGE` | `fr` | Langue de reconnaissance vocale |
+| `ATHENA_VOICE_RATE` | `170` | Vitesse de synthèse vocale (80 à 300 mots/minute) |
+| `ATHENA_VOICE_NAME` | — | Voix système à utiliser pour la synthèse (optionnel) |
 
 ## Tests
 
@@ -151,7 +160,7 @@ services/api/
     migrations/         SQL (001–007) + lanceur `python -m app.migrations.run`
     repositories/       Accès PostgreSQL (plans, actions, approbations)
     security/           Identité et authentification Bearer optionnelle
-    services/           Brain, mémoire, contexte, agents, outils, santé, Qdrant
+    services/           Brain, mémoire, contexte, agents, outils, voix, santé, Qdrant
     main.py             Point d'entrée uvicorn
   scripts/              Faux serveur Ollama pour les tests d'intégration
   tests/                Tests unitaires et d'intégration
@@ -164,4 +173,5 @@ services/api/
 - La recherche web de `search_agent` est désactivée par défaut ; une fois activée, elle dépend de la disponibilité de DuckDuckGo.
 - L'authentification locale (`ATHENA_API_TOKEN`) est optionnelle et mono-utilisateur ; aucun système multi-comptes n'est branché sur `athena_users` pour l'instant.
 - Les actions `SENSITIVE` restent toujours désactivées et `WRITE` est désactivé par défaut (`allow_write=False`). Quand `ATHENA_ALLOW_WRITE=true` l'active, seules les actions passées par la chaîne d'approbation s'exécutent.
-- La voix et la vision décrites dans le cahier des charges ne sont pas encore implémentées. Le contrôle du PC reste limité à la liste blanche de `run_command`.
+- La voix locale est optionnelle : il faut installer `requirements-voice.txt`, `espeak-ng` sous Linux, télécharger un modèle Whisper et l'activer avec `ATHENA_VOICE_ENABLED=true`.
+- La vision décrite dans le cahier des charges n'est pas encore implémentée. Le contrôle du PC reste limité à la liste blanche de `run_command`.

@@ -1,9 +1,17 @@
 import json
 import logging
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    File,
+    HTTPException,
+    Query,
+    UploadFile,
+)
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.security.auth import is_auth_enabled, require_api_auth
@@ -39,6 +47,14 @@ from app.services.memory import (
 )
 from app.services.vector_store import (
     search_memories_scored as search_semantic_memories,
+)
+from app.services.voice import (
+    MAX_AUDIO_BYTES,
+    VoiceDisabledError,
+    VoiceUnavailableError,
+    get_voice_status,
+    synthesize_speech,
+    transcribe_audio,
 )
 from app.services.sessions import (
     SESSION_KEY_PATTERN,
@@ -128,6 +144,10 @@ class ActionRequest(BaseModel):
 
 class ActionRejectRequest(BaseModel):
     reason: str = Field(default="", max_length=500)
+
+
+class VoiceSpeakRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
 
 
 AUTH_DEPENDENCIES = [Depends(require_api_auth)]
@@ -328,6 +348,45 @@ def end_session_endpoint(session_id: str):
         )
 
     return session
+
+
+@app.get("/voice/status", dependencies=AUTH_DEPENDENCIES)
+def voice_status_endpoint():
+    """État de la voix locale (reconnaissance et synthèse)."""
+
+    return get_voice_status()
+
+
+@app.post("/voice/transcribe", dependencies=AUTH_DEPENDENCIES)
+def voice_transcribe_endpoint(file: UploadFile = File(...)):
+    """Transcrit un fichier audio local en texte."""
+
+    audio = file.file.read(MAX_AUDIO_BYTES + 1)
+
+    try:
+        return transcribe_audio(audio, filename=file.filename or "audio.wav")
+    except VoiceDisabledError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from None
+    except VoiceUnavailableError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from None
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+
+
+@app.post("/voice/speak", dependencies=AUTH_DEPENDENCIES)
+def voice_speak_endpoint(request: VoiceSpeakRequest):
+    """Lit un texte avec la synthèse vocale locale et renvoie un WAV."""
+
+    try:
+        audio = synthesize_speech(request.text)
+    except VoiceDisabledError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from None
+    except VoiceUnavailableError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from None
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+
+    return Response(content=audio, media_type="audio/wav")
 
 
 @app.get("/health")
