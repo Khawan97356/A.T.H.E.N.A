@@ -15,7 +15,7 @@ Le dépôt contient deux applications :
 - **Mémoire automatique & consolidation** : après chaque réponse, un petit modèle (`qwen3:4b`) extrait les faits durables du message et les enregistre en tâche de fond. `technologies` et `interests` acceptent plusieurs valeurs et sont fusionnées sans doublons avec les valeurs existantes (plafonnées à 200 caractères).
 - **Mémoire manuelle** : lister, rechercher, ajouter, modifier et supprimer des souvenirs depuis l'interface ou l'API.
 - **Historique & audit** : la page Historique affiche les échanges enregistrés (`GET /conversations`) et le journal d'actions filtrable par statut (`GET /actions/logs`).
-- **Outils & actions validées** : `ToolManager` expose les outils `read`, `write` et `sensitive`. Par défaut, `SENSITIVE` est toujours bloqué et `WRITE` reste désactivé (`allow_write=False`) jusqu'à validation complète de la couche d'autorisation.
+- **Outils & actions validées** : `ToolManager` expose les outils `read`, `write` et `sensitive`. Par défaut, `SENSITIVE` est toujours bloqué et `WRITE` reste désactivé (`allow_write=False`). `ATHENA_ALLOW_WRITE=true` active les écritures uniquement si les contrôles de démarrage passent (journal d'audit et table des approbations opérationnels, politique de permission cohérente). Une écriture exécutée passe toujours par la chaîne d'approbation (`/actions/*`) : l'exécution directe est refusée et journalisée.
 - **Agents** : `memory_agent`, `planner_agent`, `search_agent`, listables et exécutables par l'API et depuis la page Agents. `search_agent` cherche par mots-clés dans `docs/*.md` et `README.md` (dossier modifiable avec `ATHENA_DOCS_DIR`).
 - **Authentification locale optionnelle** : définir `ATHENA_API_TOKEN` active une vérification `Authorization: Bearer <token>` (en temps constant) sur toutes les routes API sauf `/` et `/health`.
 - **Santé** : `/health` vérifie la base, Ollama et Qdrant.
@@ -89,7 +89,7 @@ L'interface écoute sur `http://localhost:5173`. Elle appelle `http://localhost:
 | GET / DELETE | `/plans/{id}` | Lire ou supprimer un plan |
 | PATCH | `/plans/{id}/steps/{step_id}` | Cocher/décocher une étape |
 | GET | `/tools` | Liste et schémas des outils enregistrés |
-| GET | `/tools/config` | Dossiers/apps autorisés et politique active (`allow_write`, `sensitive_enabled`, `auth_enabled`) |
+| GET | `/tools/config` | Dossiers/apps autorisés et politique active (`allow_write`, `write_activation`, `sensitive_enabled`, `auth_enabled`) |
 | POST | `/tools/{name}/execute` | Exécuter un outil (soumis à `ToolManager`) |
 | GET | `/actions/pending` | Lister les demandes d'actions en attente |
 | POST | `/actions/request` | Proposer une action pour validation |
@@ -117,6 +117,7 @@ Voir [`.env.example`](.env.example) :
 | `ATHENA_MAX_DOCUMENT_BYTES` | `200000` | Taille maximale d'un document lu/écrit |
 | `ATHENA_ALLOWED_APPS` | Liste intégrée | Liste blanche JSON des applications pour `open_app` |
 | `ATHENA_API_TOKEN` | — (désactivé) | Jeton Bearer optionnel protégeant l'API (sauf `/` et `/health`) |
+| `ATHENA_ALLOW_WRITE` | `false` | Demande l'activation des outils d'écriture ; effective seulement si les contrôles d'audit et d'approbation passent au démarrage |
 
 ## Tests
 
@@ -151,5 +152,5 @@ services/api/
 - L'extraction mémoire tourne après l'envoi de la réponse : un souvenir est utilisable au message suivant.
 - `search_agent` ne cherche que dans la documentation locale, pas sur le web.
 - L'authentification locale (`ATHENA_API_TOKEN`) est optionnelle et mono-utilisateur ; aucun système multi-comptes n'est branché sur `athena_users` pour l'instant.
-- Les actions `SENSITIVE` restent toujours désactivées et `WRITE` est désactivé par défaut (`allow_write=False`).
+- Les actions `SENSITIVE` restent toujours désactivées et `WRITE` est désactivé par défaut (`allow_write=False`). Quand `ATHENA_ALLOW_WRITE=true` l'active, seules les actions passées par la chaîne d'approbation s'exécutent.
 - La voix, la vision et le contrôle complet du PC décrits dans le cahier des charges ne sont pas encore implémentés.

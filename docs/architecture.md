@@ -44,8 +44,9 @@
 | `services/agents/*_agent.py` | `memory_agent` (mémoire filtrée), `planner_agent` (plan via Qwen), `search_agent` (recherche dans `docs/*.md` et `README.md`) |
 | `services/tools/base.py` | Contrat `BaseTool`, `PermissionLevel` (`read`, `write`, `sensitive`), `describe()`, `to_ollama_schema()` |
 | `services/tools/permissions.py` | `PermissionManager` : autorise `read`, exige `approved=True` pour `write`/`sensitive` |
-| `services/tools/manager.py` | `ToolManager` : enregistrement, métadonnées, schémas Ollama, audit (`audit_logger`), blocage `SENSITIVE` et `WRITE` (sauf `allow_write=True`) |
-| `services/tools/registry.py` | Registre global des outils autorisés (`audit_logger=log_action`, `allow_write=False` par défaut) |
+| `services/tools/manager.py` | `ToolManager` : enregistrement, métadonnées, schémas Ollama, audit (`audit_logger`), blocage `SENSITIVE` et `WRITE` (sauf `allow_write=True`), et pour `WRITE` : audit obligatoire et exécution uniquement via la chaîne d'approbation (`source` = `approved_action` / `approval_service` + `pending_action_id`) |
+| `services/tools/registry.py` | Registre global des outils autorisés (`audit_logger=log_action`) puis `configure_write_access(tool_manager)` |
+| `services/tools/write_activation.py` | Activation contrôlée de `allow_write` : `ATHENA_ALLOW_WRITE=true` + contrôles (audit configuré et sondé, `tool_approvals` sondé, politique de permission) ; statut dans `GET /tools/config` (`write_activation`) |
 | `services/tools/approval_service.py` | Service d'approbation atomique lié à `tool_approvals` (couche préparatoire avec vérification d'acteur) |
 | `services/tools/security.py` | Listes blanches des dossiers, extensions et applications autorisés |
 | `services/tools/*.py` | Outils `read` (`system_info`, `current_datetime`, `search_memories`, `search_docs`, `search_files`, `read_document`), `write` (`create_folder`, `create_file`, `organize_files`) et `sensitive` (`open_app`) |
@@ -97,6 +98,6 @@ Voir `.env.example` à la racine. `services/api` charge le fichier avec `python-
 ## Limites d'architecture actuelles
 
 - Authentification optionnelle par jeton partagé (`ATHENA_API_TOKEN`) : pas encore de comptes utilisateurs complets ni de rôles branchés sur `athena_users`.
-- Les actions `SENSITIVE` restent toujours désactivées et `WRITE` est désactivé par défaut (`allow_write=False`).
+- Les actions `SENSITIVE` restent toujours désactivées et `WRITE` est désactivé par défaut (`allow_write=False`). L'activation par `ATHENA_ALLOW_WRITE=true` exige des contrôles de démarrage réussis ; une écriture ne s'exécute que via la chaîne d'approbation.
 - `search_agent` cherche seulement dans la documentation locale (pas de recherche web).
 - Les tests d'intégration écrivent dans la vraie base ; la CI les lance avec PostgreSQL, Qdrant et un faux serveur Ollama (`services/api/scripts/fake_ollama.py`).

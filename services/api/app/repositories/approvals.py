@@ -1,11 +1,16 @@
 """Repository canonique des approbations d'outils ATHENA (table tool_approvals)."""
 
 import json
+import logging
 from uuid import UUID
 
 from sqlalchemy import text
 
 from app.database.connection import engine
+
+logger = logging.getLogger(__name__)
+
+APPROVAL_PROBE_TOOL_NAME = "__approval_probe__"
 
 VALID_APPROVAL_STATUSES = frozenset({
     "pending",
@@ -335,6 +340,33 @@ def finish_action(
         ).mappings().first()
 
         return _serialize_row(row) if row else None
+
+
+def probe_approvals_table() -> bool:
+    """Sonde les approbations : crée puis supprime une demande neutre.
+
+    Retourne False si la table tool_approvals est indisponible.
+    """
+
+    try:
+        approval = create_approval(
+            tool_name=APPROVAL_PROBE_TOOL_NAME,
+            arguments={},
+            permission="write",
+            source="write_probe",
+        )
+        with engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM tool_approvals WHERE id = :id"),
+                {"id": approval["id"]},
+            )
+        return True
+    except Exception:
+        logger.warning(
+            "Sonde d'approbation : tool_approvals indisponible",
+            exc_info=True,
+        )
+        return False
 
 
 def expire_approvals() -> int:

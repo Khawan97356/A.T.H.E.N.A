@@ -1,6 +1,6 @@
 # Feuille de route d'ATHENA
 
-État au 20 décembre 2026, basé sur le code présent dans le dépôt.
+État au 21 décembre 2026, basé sur le code présent dans le dépôt.
 
 ## Fait
 
@@ -18,14 +18,14 @@
 - Exécution directe d'agents dans la page Agents (`GET /agents` + `POST /agents/{name}/run`).
 - Journal d'audit filtrable dans la page Historique (`GET /actions/logs`) et affichage de la politique serveur active dans la page Outils (`GET /tools/config`).
 - Unification des approbations : `tool_approvals` (`006_unify_approvals.sql`) sert désormais de table unique pour `/actions/*` et `ApprovalService`, avec expiration, transition atomique `pending → executing` et traçabilité `requested_by` / `decided_by`.
-- Tests unitaires sans base ni Ollama (118 tests), tests d'intégration séparés, CI GitHub Actions (`python -m app.migrations.run`).
+- Activation contrôlée des écritures : `allow_write` ne s'active que si `ATHENA_ALLOW_WRITE=true` et si les contrôles de démarrage réussissent (`write_activation.py`) : journal d'audit configuré et sondé (`probe_audit_log`), table `tool_approvals` sondée (`probe_approvals_table`), politique de permission cohérente. Une écriture exige la chaîne d'approbation (`source` = `approved_action` / `approval_service` et `pending_action_id`) : l'exécution directe via `/tools/{name}/execute` est refusée et journalisée. Un audit manquant après écriture est signalé. Statut exposé par `/tools/config` (`write_activation`) et dans la page Outils.
+- Tests unitaires sans base ni Ollama, tests d'intégration séparés, CI GitHub Actions (`python -m app.migrations.run`).
 
 ## Prochaines étapes
 
 ### Court terme
 
 1. **Historique par session** : résumé de fin de conversation conservé en base.
-2. **Activation contrôlée des écritures** : valider l'audit et la chaîne d'approbation avant d'activer `allow_write=True`.
 
 ### Moyen terme
 

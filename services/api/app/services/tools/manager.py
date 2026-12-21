@@ -8,6 +8,9 @@ from app.services.tools.permissions import PermissionManager
 
 logger = logging.getLogger(__name__)
 
+# Sources autorisées pour exécuter une écriture : uniquement la chaîne d'approbation.
+APPROVED_WRITE_SOURCES = frozenset({"approved_action", "approval_service"})
+
 
 class ToolManager:
 
@@ -20,6 +23,11 @@ class ToolManager:
         self.permissions = PermissionManager()
         self.audit_logger = audit_logger
         self.allow_write = allow_write
+        self.write_activation: dict = {
+            "requested": bool(allow_write),
+            "enabled": bool(allow_write),
+            "checks": {},
+        }
 
     def _record_audit(
         self,
@@ -33,9 +41,9 @@ class ToolManager:
         pending_action_id: int | None,
         result: dict | None = None,
         error: str | None = None,
-    ) -> None:
+    ) -> bool:
         if self.audit_logger is None:
-            return
+            return False
         try:
             self.audit_logger(
                 tool_name=tool_name,
@@ -54,6 +62,9 @@ class ToolManager:
                 tool_name,
                 exc_info=True,
             )
+            return False
+
+        return True
 
     def register(self, tool: BaseTool):
         if tool.name in self.tools:
@@ -135,6 +146,38 @@ class ToolManager:
 
             raise PermissionError(error_message)
 
+        # Une écriture exige un audit configuré et une approbation validée.
+        if tool.permission == PermissionLevel.WRITE:
+            if self.audit_logger is None:
+                error_message = (
+                    "Écriture refusée : journal d'audit obligatoire non configuré."
+                )
+                raise PermissionError(error_message)
+
+            if (
+                pending_action_id is None
+                or source not in APPROVED_WRITE_SOURCES
+            ):
+                error_message = (
+                    "Écriture refusée : approbation requise "
+                    "(chaîne d'approbation)."
+                )
+                self._record_audit(
+                    tool_name=name,
+                    permission=tool.permission.value,
+                    arguments=kwargs,
+                    approved=False,
+                    status="denied",
+                    source=source,
+                    pending_action_id=pending_action_id,
+                    result={
+                        "success": False,
+                        "error": error_message,
+                    },
+                    error=error_message,
+                )
+                raise PermissionError(error_message)
+
         if not self.permissions.is_allowed(
             tool.permission,
             approved,
@@ -178,7 +221,7 @@ class ToolManager:
             raise
 
         status = "executed" if result.get("success", False) else "failed"
-        self._record_audit(
+        audit_ok = self._record_audit(
             tool_name=name,
             permission=tool.permission.value,
             arguments=kwargs,
@@ -189,4 +232,18 @@ class ToolManager:
             result=result,
             error=result.get("error") if status == "failed" else None,
         )
+
+        if tool.permission == PermissionLevel.WRITE and not audit_ok:
+            logger.critical(
+                "Audit manquant après exécution de l'écriture %s",
+                name,
+            )
+            return {
+                "success": False,
+                "error": (
+                    "Action exécutée mais non journalisée : audit indisponible."
+                ),
+                "executed_without_audit": result.get("success", False),
+            }
+
         return result

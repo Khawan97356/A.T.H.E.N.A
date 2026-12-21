@@ -444,6 +444,7 @@ def get_tools_config():
         "allowed_apps": sorted(get_allowed_apps().keys()),
         "allowed_extensions": sorted(ALLOWED_DOCUMENT_EXTENSIONS),
         "allow_write": tool_manager.allow_write,
+        "write_activation": tool_manager.write_activation,
         "sensitive_enabled": False,
         "auth_enabled": is_auth_enabled(),
     }

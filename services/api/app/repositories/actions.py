@@ -182,6 +182,49 @@ def log_action(
         return None
 
 
+AUDIT_PROBE_TOOL_NAME = "__audit_probe__"
+
+
+def probe_audit_log() -> bool:
+    """Sonde l'audit : écrit puis supprime une entrée neutre dans action_logs.
+
+    Retourne False si la table est indisponible ; aucune trace n'est laissée.
+    """
+
+    try:
+        with engine.begin() as conn:
+            probe_id = conn.execute(
+                text("""
+                    INSERT INTO action_logs (
+                        tool_name,
+                        permission,
+                        arguments,
+                        approved,
+                        status,
+                        source
+                    )
+                    VALUES (
+                        :tool_name,
+                        'read',
+                        CAST('{}' AS jsonb),
+                        FALSE,
+                        'executed',
+                        'audit_probe'
+                    )
+                    RETURNING id
+                """),
+                {"tool_name": AUDIT_PROBE_TOOL_NAME},
+            ).scalar_one()
+            conn.execute(
+                text("DELETE FROM action_logs WHERE id = :id"),
+                {"id": probe_id},
+            )
+        return True
+    except Exception:
+        logger.warning("Sonde d'audit : action_logs indisponible", exc_info=True)
+        return False
+
+
 def list_action_logs(
     limit: int = 50,
     tool_name: str | None = None,

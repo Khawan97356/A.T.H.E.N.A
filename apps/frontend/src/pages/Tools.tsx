@@ -280,6 +280,16 @@ export default function Tools() {
               Auth Bearer : {config.auth_enabled ? "active" : "désactivée (local)"}
             </span>
           </div>
+          {config.write_activation?.requested &&
+            !config.write_activation.enabled && (
+              <p className="text-amber-300">
+                Écriture demandée mais désactivée. Contrôles en échec :{" "}
+                {Object.entries(config.write_activation.checks)
+                  .filter(([, ok]) => !ok)
+                  .map(([name]) => name)
+                  .join(", ") || "aucun détail"}
+              </p>
+            )}
         </section>
       )}
 

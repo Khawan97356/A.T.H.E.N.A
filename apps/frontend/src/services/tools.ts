@@ -28,6 +28,11 @@ export type ToolsConfig = {
   allowed_apps: string[];
   allowed_extensions: string[];
   allow_write?: boolean;
+  write_activation?: {
+    requested: boolean;
+    enabled: boolean;
+    checks: Record<string, boolean>;
+  };
   sensitive_enabled?: boolean;
   auth_enabled?: boolean;
 };

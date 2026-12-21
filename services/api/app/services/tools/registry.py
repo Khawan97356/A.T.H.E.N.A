@@ -14,6 +14,7 @@ from app.services.tools.files_tool import (
 from app.services.tools.manager import ToolManager
 from app.services.tools.memory_tool import MemorySearchTool
 from app.services.tools.system import SystemTool
+from app.services.tools.write_activation import configure_write_access
 
 
 tool_manager = ToolManager(audit_logger=log_action)
@@ -33,3 +34,7 @@ tool_manager.register(OrganizeFilesTool())
 
 # Outils sensibles (nécessitent validation utilisateur)
 tool_manager.register(OpenAppTool())
+
+# Activation contrôlée : allow_write ne passe à True que si ATHENA_ALLOW_WRITE=true
+# et si les contrôles d'audit et d'approbation réussissent.
+configure_write_access(tool_manager)
