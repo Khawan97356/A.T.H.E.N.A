@@ -560,9 +560,23 @@ def get_system_information():
         ) from error
 
 
-@app.post("/tools/{name}/execute", dependencies=AUTH_DEPENDENCIES)
-def execute_tool_endpoint(name: str, request: ToolExecuteRequest):
+@app.post("/tools/{name}/execute")
+def execute_tool_endpoint(
+    name: str,
+    request: ToolExecuteRequest,
+    user: AuthenticatedUser = Depends(require_api_auth),
+):
     """Exécute un outil enregistré selon son niveau de permission."""
+
+    reserved = {"name", "approved", "source", "pending_action_id"}
+    if reserved & request.arguments.keys():
+        raise HTTPException(status_code=422, detail="Argument réservé interdit.")
+
+    if request.approved and not is_local_admin(user):
+        raise HTTPException(
+            status_code=403,
+            detail="Seul l'administrateur local peut approuver les actions.",
+        )
 
     tool = tool_manager.get(name)
 
@@ -821,4 +835,4 @@ def get_action_logs_endpoint(
             tool_name=tool_name,
             status=status,
         ),
-    }  
+    }

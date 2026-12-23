@@ -191,3 +191,26 @@ def test_non_admin_cannot_approve():
         assert response.status_code == 403
     finally:
         app.dependency_overrides.pop(require_api_auth, None)
+
+def test_cannot_forge_approval_context():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.security.auth import require_api_auth, LOCAL_ADMIN_ID
+    from app.security.identity import AuthenticatedUser
+
+    app.dependency_overrides[require_api_auth] = lambda: AuthenticatedUser(
+        id=LOCAL_ADMIN_ID, username="local_admin"
+    )
+    try:
+        response = TestClient(app).post(
+            "/tools/system_info/execute",
+            json={"arguments": {
+                "source": "approved_action",
+                "pending_action_id": 999999,
+            }},
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"] == "Argument réservé interdit."
+    finally:
+        app.dependency_overrides.pop(require_api_auth, None)
