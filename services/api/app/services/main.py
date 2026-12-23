@@ -13,6 +13,8 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
+from app.security.identity import require_authenticated_user
+from app.security.auth import is_local_admin
 
 from app.security.auth import is_auth_enabled, require_api_auth
 from app.security.identity import AuthenticatedUser
@@ -652,9 +654,11 @@ def list_actions_pending(
 @app.post("/actions/request", status_code=201)
 def request_action_endpoint(
     request: ActionRequest,
-    user: AuthenticatedUser | None = Depends(require_api_auth),
+    user: AuthenticatedUser = Depends(require_api_auth),
 ):
     """Enregistre une demande d'action en attente de validation utilisateur."""
+
+    user = require_authenticated_user(user)
 
     tool = tool_manager.get(request.tool_name)
     if tool is None:
@@ -669,7 +673,7 @@ def request_action_endpoint(
         arguments=request.arguments,
         reason=request.reason,
         source="api",
-        requested_by=user.id if user else None,
+        requested_by=user.id,
     )
     log_action(
         tool_name=request.tool_name,
@@ -686,13 +690,21 @@ def request_action_endpoint(
 @app.post("/actions/{action_id}/approve")
 def approve_action_endpoint(
     action_id: int,
-    user: AuthenticatedUser | None = Depends(require_api_auth),
+    user: AuthenticatedUser = Depends(require_api_auth),
 ):
     """Valide une action en attente, l'exécute et journalise le résultat."""
 
+    user = require_authenticated_user(user)
+
+    if not is_local_admin(user):
+        raise HTTPException(
+            status_code=403,
+            detail="Seul l'administrateur local peut approuver les actions.",
+        )
+
     claimed = claim_pending_action(
         action_id,
-        decided_by=user.id if user else None,
+        decided_by=user.id,
     )
     if claimed is None:
         existing = get_pending_action(action_id)
@@ -752,11 +764,20 @@ def approve_action_endpoint(
 
 @app.post("/actions/{action_id}/reject")
 def reject_action_endpoint(
+    
     action_id: int,
     request: ActionRejectRequest | None = None,
-    user: AuthenticatedUser | None = Depends(require_api_auth),
+    user: AuthenticatedUser = Depends(require_api_auth),
 ):
     """Refuse une action en attente et enregistre le refus dans l'audit."""
+
+    user = require_authenticated_user(user)
+
+    if not is_local_admin(user):
+        raise HTTPException(
+            status_code=403,
+            detail="Seul l'administrateur local peut rejeter les actions.",
+        )
 
     reason = request.reason if request is not None else ""
     rejected = reject_pending_action(
@@ -800,4 +821,4 @@ def get_action_logs_endpoint(
             tool_name=tool_name,
             status=status,
         ),
-    }
+    }  

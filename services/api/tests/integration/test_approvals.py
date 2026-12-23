@@ -85,3 +85,109 @@ def test_approval_exists():
     assert stored is not None
     assert stored["tool_name"] == "test_tool"
     assert stored["arguments"]["value"] == 123
+
+
+def test_approval_cannot_be_claimed_twice():
+    from app.repositories.approvals import (
+        create_approval,
+        approve_action,
+        claim_approved_action,
+    )
+
+    approval = create_approval(
+        tool_name="test_double_execution",
+        arguments={"test": True},
+        permission="write",
+        source="security_test",
+    )
+
+    approval_id = approval["id"]
+
+    approved = approve_action(approval_id)
+    assert approved is not None
+    assert approved["status"] == "approved"
+
+    first_claim = claim_approved_action(approval_id)
+
+    assert first_claim is not None
+    assert first_claim["status"] == "executing"
+
+    second_claim = claim_approved_action(approval_id)
+
+    assert second_claim is None
+
+def test_expired_approval_cannot_be_approved():
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import text
+
+    from app.database.connection import engine
+    from app.repositories.approvals import (
+        create_approval,
+        approve_action,
+    )
+
+    approval = create_approval(
+        tool_name="test_expired_approval",
+        arguments={},
+        permission="write",
+        source="security_test",
+    )
+
+    approval_id = approval["id"]
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                    UPDATE tool_approvals
+                    SET expires_at = :expires_at
+                    WHERE id = :id
+                """),
+                {
+                    "id": approval_id,
+                    "expires_at": datetime.now(timezone.utc)
+                    - timedelta(minutes=1),
+                },
+            )
+
+        result = approve_action(approval_id)
+
+        assert result is None
+
+    finally:
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                    DELETE FROM tool_approvals
+                    WHERE id = :id
+                """),
+                {"id": approval_id},
+            )
+
+def test_non_admin_cannot_approve():
+    from uuid import uuid4
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.security.auth import require_api_auth
+    from app.security.identity import AuthenticatedUser
+
+    app.dependency_overrides[require_api_auth] = lambda: AuthenticatedUser(
+        id=uuid4(), username="simple_user"
+    )
+    try:
+        client = TestClient(app)
+        approval = create_approval(tool_name="test_tool", arguments={})
+
+        response = client.post(f"/actions/{approval['id']}/approve")
+        assert response.status_code == 403
+        assert get_approval(approval["id"])["status"] == "pending"
+
+        response = client.post(
+            "/tools/system_info/execute", json={"approved": True}
+        )
+        assert response.status_code == 403
+    finally:
+        app.dependency_overrides.pop(require_api_auth, None)

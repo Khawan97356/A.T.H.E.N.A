@@ -13,6 +13,11 @@ from app.services.tools.base import BaseTool, PermissionLevel
 from app.services.tools.manager import ToolManager
 from app.services.tools.registry import tool_manager
 
+client = TestClient(
+    app,
+    headers={"Authorization": "Bearer athena-test-token-local"},
+)
+
 
 def test_new_tools_are_registered():
     names = set(tool_manager.list_tools())
@@ -283,6 +288,10 @@ def test_actions_api_workflow(tmp_path, monkeypatch):
     store: dict[int, dict] = {}
     logs: list[dict] = []
 
+    def fake_audit(**entry):
+        logs.append(entry)
+        return {"id": len(logs)}
+
     def fake_create_pending(
         tool_name,
         permission,
@@ -344,11 +353,14 @@ def test_actions_api_workflow(tmp_path, monkeypatch):
     monkeypatch.setattr(main_module, "reject_pending_action", fake_reject)
     monkeypatch.setattr(main_module, "finalize_pending_action", fake_finalize)
     monkeypatch.setattr(main_module, "log_action", lambda **entry: logs.append(entry))
-    monkeypatch.setattr(main_module.tool_manager, "audit_logger", lambda **entry: logs.append(entry))
+    monkeypatch.setattr(main_module.tool_manager, "audit_logger", fake_audit)
     monkeypatch.setattr(main_module.tool_manager, "allow_write", True)
     monkeypatch.setattr(main_module, "list_action_logs", lambda limit=50, tool_name=None, status=None: logs)
 
-    client = TestClient(app)
+    client = TestClient(
+        app,
+        headers={"Authorization": "Bearer athena-test-token-local"},
+    )
 
     cfg = client.get("/tools/config")
     assert cfg.status_code == 200

@@ -6,7 +6,10 @@ from app.services.memory import (
     get_memory,
 )
 
-client = TestClient(app)
+client = TestClient(
+    app,
+    headers={"Authorization": "Bearer athena-test-token-local"},
+)
 
 
 def test_memory_lifecycle():

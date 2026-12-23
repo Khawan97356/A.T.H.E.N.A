@@ -3,7 +3,10 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.services.memory import save_memory
 
-client = TestClient(app)
+client = TestClient(
+    app,
+    headers={"Authorization": "Bearer athena-test-token-local"},
+)
 
 
 def test_update_memory():

@@ -5,7 +5,10 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.services.memory import save_conversation
 
-client = TestClient(app)
+client = TestClient(
+    app,
+    headers={"Authorization": "Bearer athena-test-token-local"},
+)
 
 
 def test_session_resume_de_fin():

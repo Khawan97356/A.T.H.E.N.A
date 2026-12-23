@@ -8,7 +8,7 @@ from app.services import main as main_module
 from app.services.agents import planner_agent as planner_agent_module
 from app.services.tools.base import BaseTool, PermissionLevel
 
-client = TestClient(app)
+client = TestClient(app, headers={"Authorization": "Bearer athena-test-token-local",})
 
 
 def test_root():

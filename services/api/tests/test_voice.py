@@ -17,7 +17,7 @@ from app.services.voice import (
     transcribe_audio,
 )
 
-client = TestClient(app)
+client = TestClient(app, headers={"Authorization": "Bearer athena-test-token-local",})
 
 
 @pytest.mark.parametrize("value", ["1", "true", "TRUE", " yes ", "on"])

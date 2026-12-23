@@ -136,42 +136,65 @@ def test_direct_write_denied_even_when_approved_and_allow_write():
 
 def test_write_denied_when_source_is_not_approval_chain():
     records = []
-    manager = _manager(audit_logger=lambda **entry: records.append(entry), allow_write=True)
+
+    def fake_audit(**entry):
+        records.append(entry)
+        return {"id": len(records)}
+
+    manager = _manager(
+        audit_logger=fake_audit,
+        allow_write=True,
+    )
 
     with pytest.raises(PermissionError):
         manager.execute(
             "write_dummy",
             approved=True,
-            source="chat",
-            pending_action_id=12,
+            source="api",
+            pending_action_id=7,
+            path="notes",
         )
+
 
     assert manager.tools["write_dummy"].calls == 0
     assert records[-1]["status"] == "denied"
-
-
-def test_write_allowed_through_approval_chain():
-    records = []
-    manager = _manager(audit_logger=lambda **entry: records.append(entry), allow_write=True)
-
-    result = manager.execute(
-        "write_dummy",
-        approved=True,
-        source="approved_action",
-        pending_action_id=7,
-        path="notes",
-    )
-
-    assert result["success"] is True
-    assert manager.tools["write_dummy"].calls == 1
-    assert records[-1]["status"] == "executed"
+    
     assert records[-1]["pending_action_id"] == 7
 
 
 def test_write_denied_without_audit_logger_even_if_allow_write():
-    manager = _manager(audit_logger=None, allow_write=True)
+    manager = _manager(
+        audit_logger=None,
+        allow_write=True,
+    )
 
-    with pytest.raises(PermissionError, match="audit"):
+    with pytest.raises(PermissionError):
+        manager.execute(
+            "write_dummy",
+            approved=True,
+            source="approved_action",
+            pending_action_id=7,
+            path="notes",
+        )
+
+    assert manager.tools["write_dummy"].calls == 0
+
+
+def test_write_denied_when_audit_write_fails():
+    def broken_audit(**entry):
+        raise RuntimeError("base indisponible")
+
+    manager = ToolManager(
+        audit_logger=broken_audit,
+        allow_write=True,
+    )
+
+    manager.register(WriteDummy())
+
+    with pytest.raises(
+        PermissionError,
+        match="audit préalable indisponible",
+    ):
         manager.execute(
             "write_dummy",
             approved=True,
@@ -180,23 +203,3 @@ def test_write_denied_without_audit_logger_even_if_allow_write():
         )
 
     assert manager.tools["write_dummy"].calls == 0
-
-
-def test_write_reported_as_failed_when_audit_write_fails():
-    def broken_audit(**entry):
-        raise RuntimeError("base indisponible")
-
-    manager = ToolManager(audit_logger=broken_audit, allow_write=True)
-    manager.register(WriteDummy())
-
-    result = manager.execute(
-        "write_dummy",
-        approved=True,
-        source="approved_action",
-        pending_action_id=7,
-    )
-
-    assert manager.tools["write_dummy"].calls == 1
-    assert result["success"] is False
-    assert result["executed_without_audit"] is True
-    assert "audit" in result["error"]

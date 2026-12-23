@@ -12,7 +12,7 @@ def test_auth_disabled_when_token_not_configured(monkeypatch):
     monkeypatch.delenv("ATHENA_API_TOKEN", raising=False)
 
     response = client.get("/tools")
-    assert response.status_code == 200
+    assert response.status_code == 503
 
 
 def test_auth_protects_api_endpoints_when_configured(monkeypatch):

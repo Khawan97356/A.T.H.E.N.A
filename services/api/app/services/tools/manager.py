@@ -6,13 +6,17 @@ from typing import Callable
 from app.services.tools.base import BaseTool, PermissionLevel
 from app.services.tools.permissions import PermissionManager
 
+
 logger = logging.getLogger(__name__)
 
-# Sources autorisées pour exécuter une écriture : uniquement la chaîne d'approbation.
-APPROVED_WRITE_SOURCES = frozenset({"approved_action", "approval_service"})
+APPROVED_WRITE_SOURCES = frozenset({
+    "approved_action",
+    "approval_service",
+})
 
 
 class ToolManager:
+    """Enregistre et exécute les outils selon leurs permissions."""
 
     def __init__(
         self,
@@ -23,11 +27,6 @@ class ToolManager:
         self.permissions = PermissionManager()
         self.audit_logger = audit_logger
         self.allow_write = allow_write
-        self.write_activation: dict = {
-            "requested": bool(allow_write),
-            "enabled": bool(allow_write),
-            "checks": {},
-        }
 
     def _record_audit(
         self,
@@ -44,8 +43,9 @@ class ToolManager:
     ) -> bool:
         if self.audit_logger is None:
             return False
+
         try:
-            self.audit_logger(
+            audit_result = self.audit_logger(
                 tool_name=tool_name,
                 permission=permission,
                 arguments=arguments,
@@ -56,6 +56,9 @@ class ToolManager:
                 result=result,
                 error=error,
             )
+
+            return audit_result is not None and audit_result is not False
+
         except Exception:
             logger.warning(
                 "Journalisation impossible pour l'outil %s",
@@ -63,8 +66,6 @@ class ToolManager:
                 exc_info=True,
             )
             return False
-
-        return True
 
     def register(self, tool: BaseTool):
         if tool.name in self.tools:
@@ -112,14 +113,16 @@ class ToolManager:
         **kwargs,
     ) -> dict:
 
+
         tool = self.tools.get(name)
 
         if tool is None:
             raise ValueError(
                 f"Outil inconnu : {name}"
             )
-        
-        # SENSITIVE toujours bloqué, WRITE bloqué sauf activation explicite
+
+        # SENSITIVE reste toujours bloqué.
+        # WRITE exige une activation explicite.
         if tool.permission == PermissionLevel.SENSITIVE or (
             tool.permission == PermissionLevel.WRITE
             and not self.allow_write
@@ -146,13 +149,13 @@ class ToolManager:
 
             raise PermissionError(error_message)
 
-        # Une écriture exige un audit configuré et une approbation validée.
+        # Vérification des écritures.
         if tool.permission == PermissionLevel.WRITE:
+
             if self.audit_logger is None:
-                error_message = (
+                raise PermissionError(
                     "Écriture refusée : journal d'audit obligatoire non configuré."
                 )
-                raise PermissionError(error_message)
 
             if (
                 pending_action_id is None
@@ -162,6 +165,7 @@ class ToolManager:
                     "Écriture refusée : approbation requise "
                     "(chaîne d'approbation)."
                 )
+
                 self._record_audit(
                     tool_name=name,
                     permission=tool.permission.value,
@@ -176,8 +180,10 @@ class ToolManager:
                     },
                     error=error_message,
                 )
+
                 raise PermissionError(error_message)
 
+        # Vérification des permissions.
         if not self.permissions.is_allowed(
             tool.permission,
             approved,
@@ -187,10 +193,12 @@ class ToolManager:
                 name,
                 tool.permission.value,
             )
+
             result = {
                 "success": False,
                 "error": "Permission refusée",
             }
+
             self._record_audit(
                 tool_name=name,
                 permission=tool.permission.value,
@@ -202,11 +210,33 @@ class ToolManager:
                 result=result,
                 error="Permission refusée",
             )
+
             return result
 
+        # Audit obligatoire AVANT toute écriture.
+        if tool.permission == PermissionLevel.WRITE:
+
+            audit_ok = self._record_audit(
+                tool_name=name,
+                permission=tool.permission.value,
+                arguments=kwargs,
+                approved=approved,
+                status="pending",
+                source=source,
+                pending_action_id=pending_action_id,
+            )
+
+            if not audit_ok:
+                raise PermissionError(
+                    "Écriture refusée : audit préalable indisponible."
+                )
+
+        # Exécution de l'outil.
         logger.info("Exécution de l'outil %s", name)
+
         try:
             result = tool.execute(**kwargs)
+
         except Exception as error:
             self._record_audit(
                 tool_name=name,
@@ -220,17 +250,27 @@ class ToolManager:
             )
             raise
 
-        status = "executed" if result.get("success", False) else "failed"
+        # Audit après exécution.
+        execution_status = (
+            "executed"
+            if result.get("success", False)
+            else "failed"
+        )
+
         audit_ok = self._record_audit(
             tool_name=name,
             permission=tool.permission.value,
             arguments=kwargs,
             approved=approved,
-            status=status,
+            status=execution_status,
             source=source,
             pending_action_id=pending_action_id,
             result=result,
-            error=result.get("error") if status == "failed" else None,
+            error=(
+                result.get("error")
+                if execution_status == "failed"
+                else None
+            ),
         )
 
         if tool.permission == PermissionLevel.WRITE and not audit_ok:
@@ -238,12 +278,17 @@ class ToolManager:
                 "Audit manquant après exécution de l'écriture %s",
                 name,
             )
+
             return {
                 "success": False,
                 "error": (
-                    "Action exécutée mais non journalisée : audit indisponible."
+                    "Action exécutée mais non journalisée : "
+                    "audit indisponible."
                 ),
-                "executed_without_audit": result.get("success", False),
+                "executed_without_audit": result.get(
+                    "success",
+                    False,
+                ),
             }
 
         return result

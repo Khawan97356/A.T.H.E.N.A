@@ -7,7 +7,15 @@ from app.services.tools import security as security_module
 from app.services.tools.base import PermissionLevel
 from app.services.tools.command_tool import RunCommandTool
 from app.services.tools.manager import ToolManager
+from fastapi.testclient import TestClient
 
+from app.main import app
+
+
+client = TestClient(
+    app,
+    headers={"Authorization": "Bearer athena-test-token-local"},
+)
 
 def _env_commande(monkeypatch, tmp_path, script="print('bonjour')"):
     allowed = tmp_path / "workspace"
@@ -119,7 +127,7 @@ def test_run_command_est_une_ecriture(monkeypatch, tmp_path):
     tool = RunCommandTool()
     assert tool.permission == PermissionLevel.WRITE
 
-    manager = ToolManager(audit_logger=lambda **entry: None, allow_write=True)
+    manager = ToolManager(audit_logger=lambda **entry: {"id": 1}, allow_write=True)
     manager.register(tool)
 
     # Sans chaîne d'approbation : refusé.
@@ -146,7 +154,10 @@ def test_allowed_commands_dans_tools_config(monkeypatch):
     from fastapi.testclient import TestClient
     from app.main import app
 
-    response = TestClient(app).get("/tools/config")
+    response = TestClient(
+        app,
+        headers={"Authorization": "Bearer athena-test-token-local"},
+    ).get("/tools/config")
 
     assert response.status_code == 200
     assert response.json()["allowed_commands"] == ["git status"]

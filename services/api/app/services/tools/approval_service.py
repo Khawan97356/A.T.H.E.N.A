@@ -15,6 +15,7 @@ from app.repositories.approvals import (
 
 from app.services.tools.base import PermissionLevel
 from app.services.tools.registry import tool_manager
+from app.security.identity import AuthenticatedUser
 
 
 logger = logging.getLogger(__name__)
@@ -36,27 +37,30 @@ class ApprovalService:
         self.manager = manager or tool_manager
         self.verify_actor = verify_actor
 
-    def _require_trusted_actor(self, actor: str) -> None:
-        """
-        Vérifie l'identité de l'utilisateur.
+    def _require_trusted_actor(
+        self,
+        actor: AuthenticatedUser,
+    ) -> None:
+        """Vérifie que l'acteur est authentifié et autorisé."""
 
-        L'identité doit être fournie par une couche
-        d'authentification côté serveur.
-        """
+        if not isinstance(actor, AuthenticatedUser):
+            raise PermissionError(
+                "Utilisateur non authentifié."
+            )
 
         if (
-            not actor
-            or self.verify_actor is None
-            or not self.verify_actor(actor)
+            self.verify_actor is None
+            or not self.verify_actor(str(actor.id))
         ):
             raise PermissionError(
-                "Utilisateur non authentifié ou non autorisé."
+                "Utilisateur non autorisé."
             )
 
     def request_approval(
         self,
         tool_name: str,
         arguments: dict[str, Any],
+        actor: AuthenticatedUser,
     ) -> dict:
         """
         Crée une demande pour un outil enregistré.
@@ -64,6 +68,7 @@ class ApprovalService:
         Cette méthode ne donne aucune autorisation
         et n'exécute aucune action.
         """
+        self._require_trusted_actor(actor)
 
         tool = self.manager.get(tool_name)
 
@@ -87,6 +92,7 @@ class ApprovalService:
             arguments=arguments,
             permission=tool.permission.value,
             source="approval_service",
+            requested_by=actor.id
         )
 
         logger.info(
@@ -96,7 +102,7 @@ class ApprovalService:
 
         return approval
 
-    def list_pending(self, actor: str) -> list[dict]:
+    def list_pending(self, actor: AuthenticatedUser) -> list[dict]:
         """Liste les demandes après vérification d'identité."""
 
         self._require_trusted_actor(actor)
@@ -106,7 +112,7 @@ class ApprovalService:
     def get_request(
         self,
         approval_id: int,
-        actor: str,
+        actor: AuthenticatedUser,
     ) -> dict | None:
         """Consulte une demande après vérification."""
 
@@ -117,7 +123,7 @@ class ApprovalService:
     def approve(
         self,
         approval_id: int,
-        actor: str,
+        actor: AuthenticatedUser,
     ) -> dict:
         """
         Approuve une demande existante.
@@ -141,7 +147,7 @@ class ApprovalService:
                 "L'outil demandé n'est plus disponible."
             )
 
-        result = approve_action(approval_id)
+        result = approve_action(approval_id, decided_by=actor.id)
 
         if result is None:
             raise ValueError(
@@ -158,13 +164,13 @@ class ApprovalService:
     def reject(
         self,
         approval_id: int,
-        actor: str,
+        actor: AuthenticatedUser,
     ) -> dict:
         """Refuse une demande après vérification d'identité."""
 
         self._require_trusted_actor(actor)
 
-        result = reject_action(approval_id)
+        result = reject_action(approval_id, decided_by=actor.id)
 
         if result is None:
             raise ValueError(
@@ -181,7 +187,7 @@ class ApprovalService:
     def execute_approved(
         self,
         approval_id: int,
-        actor: str,
+        actor: AuthenticatedUser,
     ) -> dict:
         """
         Réserve et exécute une action approuvée.

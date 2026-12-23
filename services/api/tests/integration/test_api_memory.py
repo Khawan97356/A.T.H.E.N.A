@@ -3,7 +3,10 @@ from app.services.memory import save_memory
 
 from app.main import app
 
-client = TestClient(app)
+client = TestClient(
+    app,
+    headers={"Authorization": "Bearer athena-test-token-local"},
+)
 
 
 def test_get_memories():

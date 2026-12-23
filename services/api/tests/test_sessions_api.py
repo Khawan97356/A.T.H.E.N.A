@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.services import main as main_module
 
-client = TestClient(app)
+client = TestClient(app, headers={"Authorization": "Bearer athena-test-token-local",})
 
 SESSION = {
     "session_id": "session-1",

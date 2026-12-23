@@ -17,7 +17,10 @@ from app.repositories.approvals import (
 from app.services.tools.registry import tool_manager
 from app.services.tools.write_activation import configure_write_access
 
-client = TestClient(app)
+client = TestClient(
+    app,
+    headers={"Authorization": "Bearer athena-test-token-local"},
+)
 
 
 def test_probe_audit_log_leaves_no_trace():
