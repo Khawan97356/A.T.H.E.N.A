@@ -589,7 +589,8 @@ def execute_tool_endpoint(
     try:
         result = tool_manager.execute(
             name,
-            approved=request.approved,
+            # Cette route n'approuve jamais : les écritures passent par /actions.
+            approved=False,
             **request.arguments,
         )
     except (TypeError, ValueError) as error:

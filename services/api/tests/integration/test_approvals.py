@@ -214,3 +214,31 @@ def test_cannot_forge_approval_context():
         assert response.json()["detail"] == "Argument réservé interdit."
     finally:
         app.dependency_overrides.pop(require_api_auth, None)
+
+def test_direct_execution_never_forwards_approval(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.services.tools.registry import tool_manager
+    from app.security.auth import require_api_auth, LOCAL_ADMIN_ID
+    from app.security.identity import AuthenticatedUser
+
+    calls = []
+
+    def fake_execute(name, **kwargs):
+        calls.append(kwargs)
+        return {"success": True}
+
+    monkeypatch.setattr(tool_manager, "execute", fake_execute)
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        require_api_auth,
+        lambda: AuthenticatedUser(id=LOCAL_ADMIN_ID, username="local_admin"),
+    )
+
+    response = TestClient(app).post(
+        "/tools/system_info/execute", json={"approved": True}
+    )
+
+    assert response.status_code == 200
+    assert calls == [{"approved": False}]
