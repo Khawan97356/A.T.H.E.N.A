@@ -342,23 +342,22 @@ def _persist_exchange(
             response=answer,
         )
 
-        if not should_store_semantic_memory(message):
-            return
+    if not should_store_semantic_memory(message):
+        return
 
-        try:
-            store_memory(
-                f"Utilisateur : {message}\n"
-                f"ATHENA : {answer}",
-                source="chat", 
-                session_id=session_id,
-                memory_type="conversation",
-            )
-
-        except Exception:
-            logger.warning(
-                "Enregistrement Qdrant indisponible",
-                exc_info=True,
-            )
+    try:
+        store_memory(
+            f"Utilisateur : {message}\n"
+            f"ATHENA : {answer}",
+            source="chat",
+            session_id=session_id,
+            memory_type="conversation",
+        )
+    except Exception:
+        logger.warning(
+            "Enregistrement Qdrant indisponible",
+            exc_info=True,
+        )
 
 
 def _extract_chunk_content(chunk) -> str:
