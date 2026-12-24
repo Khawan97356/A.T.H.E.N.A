@@ -80,7 +80,8 @@ def test_search_memories(monkeypatch, sample_vector):
                             "Khawan souhaite devenir "
                             "développeur au Canada."
                         )
-                    }
+                    },
+                    score=0.90,
                 )
             ]
         )
@@ -147,13 +148,22 @@ def test_search_memories_scored(monkeypatch, sample_vector):
 
 
 def test_get_semantic_context(monkeypatch):
-
     monkeypatch.setattr(
         vector_store,
-        "search_memories",
+        "search_memories_scored",
         lambda query, limit: [
-            "Khawan développe ATHENA.",
-            "Khawan utilise React et FastAPI.",
+            {
+                "text": "Khawan développe ATHENA.",
+                "score": 0.90,
+            },
+            {
+                "text": "Khawan utilise React et FastAPI.",
+                "score": 0.85,
+            },
+            {
+                "text": "Souvenir peu pertinent.",
+                "score": 0.30,
+            },
         ],
     )
 
@@ -164,6 +174,7 @@ def test_get_semantic_context(monkeypatch):
     assert "ATHENA" in context
     assert "React" in context
     assert "FastAPI" in context
+    assert "Souvenir peu pertinent" not in context
 
 
 def test_empty_semantic_context(monkeypatch):
@@ -179,3 +190,82 @@ def test_empty_semantic_context(monkeypatch):
     )
 
     assert context == ""
+
+def test_store_memory_uses_same_id_for_same_text(monkeypatch, sample_vector):
+    fake_client = MagicMock()
+
+    monkeypatch.setattr(vector_store, "client", fake_client)
+    monkeypatch.setattr(
+        vector_store,
+        "embed_text",
+        lambda text: sample_vector,
+    )
+
+    text = "Khawan développe ATHENA."
+
+    vector_store.store_memory(text)
+    vector_store.store_memory(text)
+
+    assert fake_client.upsert.call_count == 2
+
+    first_id = fake_client.upsert.call_args_list[0].kwargs["points"][0].id
+    second_id = fake_client.upsert.call_args_list[1].kwargs["points"][0].id
+
+    assert first_id == second_id
+
+def test_find_similar_memories(monkeypatch):
+    memories = [
+        {
+            "text": "Khawan développe ATHENA avec Python.",
+            "score": 0.96,
+        },
+        {
+            "text": "Khawan utilise React.",
+            "score": 0.72,
+        },
+        {
+            "text": "Khawan habite à Kourou.",
+            "score": 0.35,
+        },
+    ]
+
+    monkeypatch.setattr(
+        vector_store,
+        "search_memories_scored",
+        lambda text, limit: memories,
+    )
+
+    results = vector_store.find_similar_memories(
+        "Mon assistant ATHENA utilise Python.",
+        min_score=0.90,
+    )
+
+    assert len(results) == 1
+    assert results[0]["score"] == 0.96
+    assert "ATHENA" in results[0]["text"]
+
+def test_store_memory_with_metadata(monkeypatch, sample_vector):
+    fake_client = MagicMock()
+
+    monkeypatch.setattr(vector_store, "client", fake_client)
+    monkeypatch.setattr(
+        vector_store,
+        "embed_text",
+        lambda text: sample_vector,
+    )
+
+    vector_store.store_memory(
+        "Khawan développe ATHENA.",
+        source="chat",
+        session_id="session-123",
+        memory_type="conversation",
+    )
+
+    point = fake_client.upsert.call_args.kwargs["points"][0]
+    payload = point.payload
+
+    assert payload["text"] == "Khawan développe ATHENA."
+    assert payload["source"] == "chat"
+    assert payload["session_id"] == "session-123"
+    assert payload["memory_type"] == "conversation"
+    assert "created_at" in payload

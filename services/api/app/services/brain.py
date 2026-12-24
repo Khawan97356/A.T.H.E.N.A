@@ -297,6 +297,32 @@ def _prepare_chat_messages(message: str) -> list[dict]:
 
     return messages
 
+def should_store_semantic_memory(message: str) -> bool:
+    """Évite d'enregistrer les échanges trop courts ou peu informatifs."""
+
+    cleaned = message.strip().casefold()
+
+    ignored_messages = {
+        "bonjour",
+        "salut",
+        "hello",
+        "merci",
+        "ok",
+        "d'accord",
+        "bonne nuit",
+        "à bientôt",
+    }
+
+    if not cleaned:
+        return False
+
+    if cleaned in ignored_messages:
+        return False
+
+    if len(cleaned) < 15:
+        return False
+
+    return True
 
 def _persist_exchange(
     message: str,
@@ -316,17 +342,23 @@ def _persist_exchange(
             response=answer,
         )
 
-    try:
-        store_memory(
-            f"Utilisateur : {message}\n"
-            f"ATHENA : {answer}"
-        )
+        if not should_store_semantic_memory(message):
+            return
 
-    except Exception:
-        logger.warning(
-            "Enregistrement Qdrant indisponible",
-            exc_info=True,
-        )
+        try:
+            store_memory(
+                f"Utilisateur : {message}\n"
+                f"ATHENA : {answer}",
+                source="chat", 
+                session_id=session_id,
+                memory_type="conversation",
+            )
+
+        except Exception:
+            logger.warning(
+                "Enregistrement Qdrant indisponible",
+                exc_info=True,
+            )
 
 
 def _extract_chunk_content(chunk) -> str:

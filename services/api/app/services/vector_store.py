@@ -5,6 +5,7 @@ import ollama
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import PointStruct
+from datetime import datetime, timezone
 
 QDRANT_HOST = os.getenv("QDRANT_HOST", "localhost")
 QDRANT_PORT = int(os.getenv("QDRANT_PORT", "6333"))
@@ -32,22 +33,43 @@ def embed_text(text: str) -> list[float]:
     return response.embeddings[0]
 
 
-def store_memory(text: str) -> None:
-    """
-    Stocke un souvenir dans Qdrant.
-    """
+def store_memory(
+    text: str,
+    source: str = "conversation",
+    session_id: str | None = None,
+    memory_type: str = "conversation",
+) -> None:
+    """Enregistre un souvenir et ses métadonnées dans Qdrant."""
 
-    vector = embed_text(text)
+    cleaned = text.strip()
+
+    if not cleaned:
+        return
+
+    vector = embed_text(cleaned)
+
+    memory_id = str(
+        uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            cleaned.casefold(),
+        )
+    )
+
+    payload = {
+        "text": cleaned,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "source": source,
+        "session_id": session_id,
+        "memory_type": memory_type,
+    }
 
     client.upsert(
         collection_name=COLLECTION_NAME,
         points=[
             PointStruct(
-                id=uuid.uuid4().int % (2**63 - 1),
+                id=memory_id,
                 vector=vector,
-                payload={
-                    "text": text,
-                },
+                payload=payload,
             )
         ],
     )
@@ -69,13 +91,20 @@ def search_memories_scored(
         limit=limit,
     )
 
-    return [
-        {
+    memories = []
+
+    for point in results.points:
+        score = getattr(point, "score", None)
+
+        if score is None:
+            continue
+
+        memories.append({
             "text": point.payload["text"],
-            "score": getattr(point, "score", None),
-        }
-        for point in results.points
-    ]
+            "score": score,
+        })
+
+    return memories
 
 
 def search_memories(
@@ -95,21 +124,47 @@ def search_memories(
 def get_semantic_context(
     query: str,
     limit: int = 5,
+    min_score: float = 0.65,
 ) -> str:
-    """
-    Retourne les souvenirs sous forme de texte
-    prêt à être injecté dans le prompt.
-    """
+    """Construit un contexte à partir des souvenirs pertinents."""
 
-    memories = search_memories(
+    memories = search_memories_scored(
         query,
         limit=limit,
     )
 
-    if not memories:
+    relevant = [
+        item["text"]
+        for item in memories
+        if item["score"] >= min_score
+    ]
+
+    if not relevant:
         return ""
 
     return "\n".join(
         f"- {memory}"
-        for memory in memories
+        for memory in relevant
     )
+
+def find_similar_memories(
+    text: str,
+    limit: int = 5,
+    min_score: float = 0.90,
+) -> list[dict]:
+    """Détecte les souvenirs potentiellement similaires sans les supprimer."""
+
+    if not text or not text.strip():
+        return []
+
+    results = search_memories_scored(
+        text,
+        limit=limit,
+    )
+
+    return [
+        item
+        for item in results
+        if item["score"] is not None
+        and item["score"] >= min_score
+    ]
