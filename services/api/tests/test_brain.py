@@ -81,7 +81,7 @@ def test_brain_response(
         lambda limit: sample_conversations,
     )
 
-    def fake_chat(model, messages, options, tools=None):
+    def fake_chat(model, messages, options, tools=None, **kwargs):
 
         assert model == "qwen3:8b"
 
@@ -173,7 +173,7 @@ def test_brain_without_qdrant(monkeypatch):
     monkeypatch.setattr(
         brain,
         "chat",
-        lambda model, messages, options, tools=None: SimpleNamespace(
+        lambda model, messages, options, tools=None, **kwargs: SimpleNamespace(
             message=SimpleNamespace(
                 content="Bonjour Khawan.",
                 tool_calls=[],
@@ -237,7 +237,7 @@ def test_brain_executes_read_tool_call(monkeypatch):
 
     calls = []
 
-    def fake_chat(model, messages, options, tools=None):
+    def fake_chat(model, messages, options, tools=None, **kwargs):
         calls.append({"messages": list(messages), "tools": tools})
 
         if len(calls) == 1:
@@ -324,7 +324,7 @@ def test_brain_stream_with_tool_call(monkeypatch):
     )
     monkeypatch.setattr(brain, "store_memory", lambda text: None)
 
-    def fake_chat(model, messages, options, tools=None, stream=False):
+    def fake_chat(model, messages, options, tools=None, stream=False, **kwargs):
         if not stream:
             return SimpleNamespace(
                 message=SimpleNamespace(

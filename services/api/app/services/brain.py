@@ -385,6 +385,7 @@ def ask_athena(message: str, session_id: str | None = None) -> str:
 
     response = chat(
         model=CHAT_MODEL,
+        think=False,
         messages=messages,
         tools=available_tools,
         options={
@@ -421,6 +422,7 @@ def ask_athena(message: str, session_id: str | None = None) -> str:
 
         final_response = chat(
             model=CHAT_MODEL,
+            think=False,
             messages=messages,
             options={
                 "temperature": 0.7,
@@ -453,6 +455,7 @@ def ask_athena_stream(
 
     response = chat(
         model=CHAT_MODEL,
+        think=False,
         messages=messages,
         tools=available_tools,
         options={
@@ -486,6 +489,7 @@ def ask_athena_stream(
         parts: list[str] = []
         stream = chat(
             model=CHAT_MODEL,
+            think=False,
             messages=messages,
             options={"temperature": 0.7},
             stream=True,

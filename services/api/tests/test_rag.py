@@ -35,7 +35,7 @@ def test_hybrid_rag(monkeypatch):
 
     captured_messages = []
 
-    def fake_chat(model, messages, options, tools=None):
+    def fake_chat(model, messages, options, tools=None, **kwargs):
 
         captured_messages.extend(messages)
 
@@ -107,7 +107,7 @@ def test_user_question_is_last_message(monkeypatch):
 
     messages_received = []
 
-    def fake_chat(model, messages, options, tools=None):
+    def fake_chat(model, messages, options, tools=None, **kwargs):
 
         messages_received.extend(messages)
 

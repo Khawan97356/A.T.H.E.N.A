@@ -242,7 +242,7 @@ def test_brain_queues_write_tool_without_executing(monkeypatch):
 
     calls = []
 
-    def fake_chat(model, messages, options, tools=None):
+    def fake_chat(model, messages, options, tools=None, **kwargs):
         calls.append(messages)
         if len(calls) == 1:
             return SimpleNamespace(
