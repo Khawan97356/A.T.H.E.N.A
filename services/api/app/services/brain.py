@@ -76,6 +76,11 @@ def remember(message: str) -> dict[str, str]:
     return memories
 
 
+def _clean_answer(text: str) -> str:
+    """Retire la réflexion du modèle (tout ce qui précède </think>)."""
+    return text.split("</think>")[-1].strip()
+
+
 def _history() -> list[dict[str, str]]:
     """Récupère les dernières conversations."""
 
@@ -94,7 +99,7 @@ def _history() -> list[dict[str, str]]:
 
         history.append({
             "role": "assistant",
-            "content": assistant_message,
+            "content": _clean_answer(assistant_message),
         })
 
     return history
@@ -429,10 +434,10 @@ def ask_athena(message: str, session_id: str | None = None) -> str:
             },
         )
 
-        answer = final_response.message.content or ""
+        answer = _clean_answer(final_response.message.content or "")
 
     else:
-        answer = response.message.content or ""
+        answer = _clean_answer(response.message.content or "")
 
     _persist_exchange(message, answer, session_id=session_id)
 
@@ -498,10 +503,12 @@ def ask_athena_stream(
             delta = _extract_chunk_content(chunk)
             if delta:
                 parts.append(delta)
-                yield {"type": "delta", "content": delta}
-        answer = "".join(parts)
+        answer = _clean_answer("".join(parts))
+        # Sans balise, on garde les morceaux tels quels.
+        for part in parts if "</think>" not in "".join(parts) else [answer]:
+            yield {"type": "delta", "content": part}
     else:
-        answer = response.message.content or ""
+        answer = _clean_answer(response.message.content or "")
         if answer:
             yield {"type": "delta", "content": answer}
 
