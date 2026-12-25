@@ -48,10 +48,23 @@ def store_memory(
 
     vector = embed_text(cleaned)
 
+    # Identifiant déterministe selon la portée du souvenir.
+    normalized_text = " ".join(cleaned.casefold().split())
+
+    scope = (
+        f"session:{session_id}"
+        if session_id
+        else "global"
+    )
+
+    memory_key = (
+        f"athena:v0.8:{scope}:{memory_type}:{normalized_text}"
+    )
+
     memory_id = str(
         uuid.uuid5(
             uuid.NAMESPACE_URL,
-            cleaned.casefold(),
+            memory_key,
         )
     )
 

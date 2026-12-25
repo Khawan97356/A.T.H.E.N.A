@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from app.services import vector_store
-
+from qdrant_client.models import Filter, FieldCondition, MatchValue
 
 def test_embed_text(monkeypatch, sample_vector):
 
@@ -269,3 +269,118 @@ def test_store_memory_with_metadata(monkeypatch, sample_vector):
     assert payload["session_id"] == "session-123"
     assert payload["memory_type"] == "conversation"
     assert "created_at" in payload
+
+def search_session_memories(
+    query: str,
+    session_id: str,
+    limit: int = 5,
+    min_score: float = 0.65,
+) -> list[dict]:
+    """Recherche les souvenirs appartenant à une session précise."""
+
+    if not query.strip() or not session_id.strip():
+        return []
+
+    vector = embed_text(query)
+
+    results = client.query_points(
+        collection_name=COLLECTION_NAME,
+        query=vector,
+        query_filter=Filter(
+            must=[
+                FieldCondition(
+                    key="session_id",
+                    match=MatchValue(value=session_id),
+                )
+            ]
+        ),
+        limit=limit,
+        with_payload=True,
+    )
+
+    memories = []
+
+    for point in results.points:
+        score = getattr(point, "score", None)
+        payload = point.payload or {}
+
+        if score is None or score < min_score:
+            continue
+
+        text = payload.get("text")
+
+        if not isinstance(text, str) or not text.strip():
+            continue
+
+        memories.append({
+            "text": text,
+            "score": score,
+            "session_id": session_id,
+        })
+
+    return memories
+
+def test_same_text_different_sessions_have_different_ids(
+    monkeypatch,
+    sample_vector,
+):
+    fake_client = MagicMock()
+
+    monkeypatch.setattr(vector_store, "client", fake_client)
+    monkeypatch.setattr(
+        vector_store,
+        "embed_text",
+        lambda text: sample_vector,
+    )
+
+    text = "Khawan développe ATHENA."
+
+    vector_store.store_memory(
+        text,
+        session_id="session-1",
+    )
+
+    vector_store.store_memory(
+        text,
+        session_id="session-2",
+    )
+
+    calls = fake_client.upsert.call_args_list
+
+    first_id = calls[0].kwargs["points"][0].id
+    second_id = calls[1].kwargs["points"][0].id
+
+    assert first_id != second_id
+
+
+def test_same_text_same_session_keeps_same_id(
+    monkeypatch,
+    sample_vector,
+):
+    fake_client = MagicMock()
+
+    monkeypatch.setattr(vector_store, "client", fake_client)
+    monkeypatch.setattr(
+        vector_store,
+        "embed_text",
+        lambda text: sample_vector,
+    )
+
+    text = "Khawan développe ATHENA."
+
+    vector_store.store_memory(
+        text,
+        session_id="session-1",
+    )
+
+    vector_store.store_memory(
+        text,
+        session_id="session-1",
+    )
+
+    calls = fake_client.upsert.call_args_list
+
+    first_id = calls[0].kwargs["points"][0].id
+    second_id = calls[1].kwargs["points"][0].id
+
+    assert first_id == second_id
