@@ -206,6 +206,40 @@ def save_memories(memories: dict[str, str], *, consolidate: bool = True) -> int:
                 if key in existing_lists
                 else value
             )
+
+            # Lire et verrouiller la valeur actuelle.
+            previous = conn.execute(
+                text("""
+                    SELECT memory_value
+                    FROM memories
+                    WHERE memory_key = :key
+                    FOR UPDATE
+                """),
+                {"key": key},
+            ).scalar_one_or_none()
+
+            # Historiser uniquement les changements.
+            if previous is not None and previous != final_value:
+                conn.execute(
+                    text("""
+                        INSERT INTO memory_history (
+                            memory_key,
+                            old_value,
+                            new_value
+                        )
+                        VALUES (
+                            :key,
+                            :old_value,
+                            :new_value
+                        )
+                    """),
+                    {
+                        "key": key,
+                        "old_value": previous,
+                        "new_value": final_value,
+                    },
+                )
+                
             conn.execute(
                 text("""
                     INSERT INTO memories (

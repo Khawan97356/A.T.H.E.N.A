@@ -7,6 +7,8 @@ import os
 
 from ollama import chat
 
+from app.services.memory_history import build_historical_context
+
 from app.services.context import build_user_context
 
 from app.services.extraction.memory_extractor import (
@@ -278,13 +280,32 @@ def _prepare_chat_messages(message: str) -> list[dict]:
 
     structured_context = build_user_context()
 
+    historical_context = ""
+
+    try:
+        historical_context = build_historical_context(message)
+
+    except Exception:
+        logger.warning(
+            "Mémoire historique indisponible",
+            exc_info=True,
+        )
+
     system = (
         f"{SYSTEM_PROMPT}\n\n"
         "=== MÉMOIRES STRUCTURÉES ===\n"
         f"{structured_context}\n\n"
         "=== SOUVENIRS SÉMANTIQUES ===\n"
         f"{semantic_context}\n"
+        "=== HISTORIQUE DES SOUVENIR ===\n"
+        f"{historical_context}\n"
     )
+
+    if historical_context:
+        system += (
+            "\n=== HISTORIQUE DES SOUVENIRS ===\n"
+            f"{historical_context}\n"
+        )
 
     messages = [
         {
@@ -334,7 +355,8 @@ def _persist_exchange(
     answer: str,
     session_id: str | None = None,
 ) -> None:
-    """Enregistre l'échange dans PostgreSQL et (en option) Qdrant."""
+    """Enregistre l'échange dans PostgreSQL et le message utilisateur dans Qdrant."""
+
     if session_id:
         save_conversation(
             message=message,
@@ -352,11 +374,10 @@ def _persist_exchange(
 
     try:
         store_memory(
-            f"Utilisateur : {message}\n"
-            f"ATHENA : {answer}",
-            source="chat",
+            f"Utilisateur : {message}",
+            source="user",
             session_id=session_id,
-            memory_type="conversation",
+            memory_type="user_statement",
         )
     except Exception:
         logger.warning(

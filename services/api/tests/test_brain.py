@@ -122,13 +122,14 @@ def test_brain_response(
 
     def fake_store_memory(
         text,
-        source="conversation",
+        source="user",
         session_id=None,
-        memory_type="conversation",
+        memory_type="user_statement",
     ):
-        assert source == "chat"
+        assert text == "Utilisateur : Quels sont mes objectifs ?"
+        assert source == "user"
         assert session_id is None
-        assert memory_type == "conversation"
+        assert memory_type == "user_statement"
         calls["vector_saved"] = True
 
     monkeypatch.setattr(

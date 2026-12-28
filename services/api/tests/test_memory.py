@@ -37,8 +37,9 @@ def test_save_conversation(monkeypatch):
 
 
 def test_save_memories(monkeypatch):
-
     conn = create_fake_connection(monkeypatch)
+
+    conn.execute.return_value.scalar_one_or_none.return_value = None
 
     memories = {
         "user_name": "Khawan",
@@ -48,7 +49,22 @@ def test_save_memories(monkeypatch):
     count = memory.save_memories(memories)
 
     assert count == 2
-    assert conn.execute.call_count == 2
+    assert conn.execute.call_count == 4
+
+    sql_queries = [
+        str(call.args[0])
+        for call in conn.execute.call_args_list
+    ]
+
+    assert sum(
+        "INSERT INTO memories" in query
+        for query in sql_queries
+    ) == 2
+
+    assert not any(
+        "INSERT INTO memory_history" in query
+        for query in sql_queries
+    )
 
 
 def test_empty_memories(monkeypatch):
@@ -134,16 +150,66 @@ def test_merge_list_memory_values_respects_max_length():
 
 def test_save_memories_consolidates_list_keys(monkeypatch):
     conn = create_fake_connection(monkeypatch)
+
     conn.execute.return_value.fetchall.return_value = [
         ("technologies", "React, Python")
     ]
 
-    count = memory.save_memories({"technologies": "python, FastAPI"})
+    conn.execute.return_value.scalar_one_or_none.return_value = (
+        "React, Python"
+    )
+
+    count = memory.save_memories({
+        "technologies": "python, FastAPI"
+    })
 
     assert count == 1
-    assert conn.execute.call_count == 2
-    upsert_params = conn.execute.call_args_list[1].args[1]
-    assert upsert_params == {
+    assert conn.execute.call_count == 4
+
+    sql_queries = [
+        str(call.args[0])
+        for call in conn.execute.call_args_list
+    ]
+
+    assert any(
+        "INSERT INTO memory_history" in query
+        for query in sql_queries
+    )
+
+    upsert_calls = [
+        call
+        for call in conn.execute.call_args_list
+        if "INSERT INTO memories" in str(call.args[0])
+    ]
+
+    assert len(upsert_calls) == 1
+
+    assert upsert_calls[0].args[1] == {
         "key": "technologies",
         "value": "React, Python, FastAPI",
+    }
+
+def test_memory_history_records_changes(monkeypatch):
+    conn = create_fake_connection(monkeypatch)
+
+    conn.execute.return_value.scalar_one_or_none.return_value = (
+        "Kourou"
+    )
+
+    memory.save_memories({
+        "city": "Cayenne"
+    })
+
+    history_calls = [
+        call
+        for call in conn.execute.call_args_list
+        if "INSERT INTO memory_history" in str(call.args[0])
+    ]
+
+    assert len(history_calls) == 1
+
+    assert history_calls[0].args[1] == {
+        "key": "city",
+        "old_value": "Kourou",
+        "new_value": "Cayenne",
     }
