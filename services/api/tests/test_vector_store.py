@@ -209,7 +209,7 @@ def test_empty_semantic_context(monkeypatch):
 
     monkeypatch.setattr(
         vector_store,
-        "search_memories_scored",
+        "search_memories_with_ids",
         lambda query, limit: [],
     )
 

@@ -106,8 +106,11 @@ def test_summarize_memory_evolution(monkeypatch):
 def test_summarize_memory_evolution_empty(monkeypatch):
     monkeypatch.setattr(
         memory_history,
-        "reconstruct_memory_evolution",
-        lambda key, limit=50: [],
+        "get_memory_changes_with_status",
+        lambda key, limit=50: {
+            "changes": [],
+            "is_partial": False,
+        },
     )
 
     result = memory_history.summarize_memory_evolution("unknown")
